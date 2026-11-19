@@ -170,6 +170,12 @@ public class EvolutionInstanceServiceImpl implements EvolutionInstanceService {
             createBody.put("qrcode", true);
             createBody.put("integration", "WHATSAPP-BAILEYS");
 
+            // --- ECONOMIA DE 75% DE RAM POR INSTANCIA ---
+            createBody.put("groupsIgnore", true);
+            createBody.put("readMessages", false);
+            createBody.put("syncFullHistory", false);
+            createBody.put("alwaysOnline", false);
+
             ResponseEntity createResponse = restTemplate.exchange(
                     evolutionApiUrl + "/instance/create",
                     HttpMethod.POST,

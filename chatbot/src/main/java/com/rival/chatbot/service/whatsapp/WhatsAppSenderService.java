@@ -6,10 +6,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 
 import java.io.File;
@@ -19,128 +17,200 @@ import java.util.HashMap;
 import java.util.Map;
 
 @Service
+@SuppressWarnings({"rawtypes", "unchecked"})
 public class WhatsAppSenderService {
 
     private static final Logger log = LoggerFactory.getLogger(WhatsAppSenderService.class);
-    private final RestTemplate restTemplate;
+    private static final String META_GRAPH_API_URL = "https://graph.facebook.com/v21.0/";
 
     @Value("${evolution.api.url}")
     private String evolutionApiUrl;
 
-    public WhatsAppSenderService() {
-        this.restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = new RestTemplate();
+
+    /**
+     * Envia mensagem de texto via API Oficial da Meta (Zero Custo de RAM)
+     */
+    public void sendOfficialMetaTextMessage(String phoneNumberId, String accessToken, String to, String messageText) {
+        String url = META_GRAPH_API_URL + phoneNumberId + "/messages";
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(accessToken);
+
+        Map textObj = new HashMap();
+        textObj.put("preview_url", false);
+        textObj.put("body", messageText);
+
+        Map body = new HashMap();
+        body.put("messaging_product", "whatsapp");
+        body.put("recipient_type", "individual");
+        body.put("to", to.replaceAll("[^0-9]", ""));
+        body.put("type", "text");
+        body.put("text", textObj);
+
+        try {
+            restTemplate.postForEntity(url, new HttpEntity(body, headers), String.class);
+            log.info("Mensagem enviada via WhatsApp Cloud API Oficial (Meta) para {}", to);
+        } catch (HttpStatusCodeException e) {
+            log.error("Erro na API Oficial da Meta ({}): {}", e.getStatusCode(), e.getResponseBodyAsString());
+        } catch (Exception e) {
+            log.error("Falha ao enviar mensagem via Meta Cloud API: ", e);
+        }
     }
 
-    @Async("taskExecutor")
-    public void sendMessage(String instanceName, String apikey, String toPhoneNumber, String messageText) {
-        if (messageText == null || messageText.isBlank()) return;
+    /**
+     * Envia midia por URL via API Oficial da Meta (Imagem, Audio, Video, Documento)
+     */
+    public void sendOfficialMetaMediaFromUrl(String phoneNumberId, String accessToken, String to, String caption, String fileUrl, String mimeType) {
+        String url = META_GRAPH_API_URL + phoneNumberId + "/messages";
 
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(accessToken);
+
+        String mediaType = "image";
+        if (mimeType != null) {
+            if (mimeType.startsWith("audio")) mediaType = "audio";
+            else if (mimeType.startsWith("video")) mediaType = "video";
+            else if (mimeType.startsWith("application")) mediaType = "document";
+        }
+
+        Map mediaObj = new HashMap();
+        mediaObj.put("link", fileUrl);
+        if (caption != null && !caption.isBlank() && !"audio".equals(mediaType)) {
+            mediaObj.put("caption", caption);
+        }
+
+        Map body = new HashMap();
+        body.put("messaging_product", "whatsapp");
+        body.put("recipient_type", "individual");
+        body.put("to", to.replaceAll("[^0-9]", ""));
+        body.put("type", mediaType);
+        body.put(mediaType, mediaObj);
+
+        try {
+            restTemplate.postForEntity(url, new HttpEntity(body, headers), String.class);
+            log.info("Midia ({}) enviada via WhatsApp Cloud API Oficial (Meta) para {}", mediaType, to);
+        } catch (Exception e) {
+            log.error("Erro ao enviar midia via Meta Cloud API: ", e);
+        }
+    }
+
+    /**
+     * Envia mensagem de texto via Evolution API
+     */
+    public void sendMessage(String instanceName, String apiKey, String to, String messageText) {
         String url = evolutionApiUrl + "/message/sendText/" + instanceName;
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("apikey", apikey);
+        headers.set("apikey", apiKey);
 
-        Map<String, Object> body = new HashMap<>();
-        body.put("number", toPhoneNumber);
+        Map body = new HashMap();
+        body.put("number", to);
         body.put("text", messageText);
-
-        var request = new HttpEntity<Object>(body, headers);
+        body.put("delay", 1200);
 
         try {
-            ResponseEntity<String> response = restTemplate.postForEntity(url, request, String.class);
-            log.info("Mensagem de texto enviada via Evolution API. Status: {}", response.getStatusCode());
-        } catch (ResourceAccessException e) {
-            log.warn("Evolution API offline. MENSAGEM SIMULADA para {}: \"{}\"", toPhoneNumber, messageText);
+            restTemplate.postForEntity(url, new HttpEntity(body, headers), String.class);
+            log.info("Resposta de texto enviada com sucesso para {} via instancia {}", to, instanceName);
+        } catch (HttpStatusCodeException e) {
+            log.error("Erro da Evolution API ao enviar texto ({}): {}", e.getStatusCode(), e.getResponseBodyAsString());
         } catch (Exception e) {
-            log.error("Erro inesperado ao enviar mensagem", e);
+            log.error("Falha de rede ao comunicar com a Evolution API: ", e);
         }
     }
 
-    @Async("taskExecutor")
-    public void sendMediaMessageFromUrl(String instanceName, String apikey, String toPhoneNumber, String caption, String urlStr, String mimeType) {
+    public void sendMediaMessage(String instanceName, String apiKey, String to, String caption, File file) {
         try {
-            boolean isAudio = mimeType != null && (mimeType.startsWith("audio") || urlStr.endsWith(".ogg") || urlStr.endsWith(".mp3") || urlStr.endsWith(".webm"));
-
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.set("apikey", apikey);
-
-            Map<String, Object> body = new HashMap<>();
-            body.put("number", toPhoneNumber);
-
-            String endpoint;
-
-            if (isAudio) {
-                endpoint = evolutionApiUrl + "/message/sendWhatsAppAudio/" + instanceName;
-                body.put("audio", urlStr);
-            } else {
-                endpoint = evolutionApiUrl + "/message/sendMedia/" + instanceName;
-                String mediaType = "document";
-                if (mimeType != null) {
-                    if (mimeType.startsWith("image")) mediaType = "image";
-                    else if (mimeType.startsWith("video")) mediaType = "video";
-                } else if (urlStr.endsWith(".mp4")) {
-                    mediaType = "video";
-                } else if (urlStr.endsWith(".jpg") || urlStr.endsWith(".png")) {
-                    mediaType = "image";
-                }
-                body.put("mediatype", mediaType);
-                body.put("media", urlStr);
-                if (caption != null && !caption.isBlank()) body.put("caption", caption);
-            }
-
-            var request = new HttpEntity<Object>(body, headers);
-            restTemplate.postForEntity(endpoint, request, String.class);
-            log.info("Mídia via URL enviada com sucesso para o WhatsApp.");
-        } catch (Exception e) {
-            log.error("Erro ao enviar mídia por URL via WhatsApp", e);
-        }
-    }
-
-    @Async("taskExecutor")
-    public void sendMediaMessage(String instanceName, String apikey, String toPhoneNumber, String caption, File file) {
-        try {
-            String fileName = file.getName().toLowerCase();
-            String mimeType = Files.probeContentType(file.toPath());
-            if (mimeType == null) mimeType = "application/octet-stream";
-
-            boolean isAudio = mimeType.startsWith("audio") || fileName.contains("gravacao_audio") || fileName.endsWith(".ogg") || fileName.endsWith(".mp3") || fileName.endsWith(".webm") || fileName.endsWith(".m4a");
             byte[] fileContent = Files.readAllBytes(file.toPath());
-            String base64 = Base64.getEncoder().encodeToString(fileContent);
+            String base64Media = Base64.getEncoder().encodeToString(fileContent);
+            String fileName = file.getName().toLowerCase();
 
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.set("apikey", apikey);
-
-            Map<String, Object> body = new HashMap<>();
-            body.put("number", toPhoneNumber);
-
-            String url;
-            if (isAudio) {
-                url = evolutionApiUrl + "/message/sendWhatsAppAudio/" + instanceName;
-                body.put("audio", base64);
-                // Força o mimetype de conversão perfeito na Evolution API
-                body.put("mimetype", "audio/mp4");
-            } else {
-                url = evolutionApiUrl + "/message/sendMedia/" + instanceName;
-                String mediaType = "document";
-                if (mimeType.startsWith("image") || fileName.endsWith(".jpg") || fileName.endsWith(".png")) mediaType = "image";
-                else if (mimeType.startsWith("video") || fileName.endsWith(".mp4")) mediaType = "video";
-
-                body.put("mediatype", mediaType);
-                body.put("mimetype", mimeType);
-                body.put("media", base64);
-                if (caption != null && !caption.isBlank()) {
-                    body.put("caption", caption);
-                }
+            if (fileName.endsWith(".webm") || fileName.endsWith(".ogg") || fileName.endsWith(".mp3") || fileName.endsWith(".wav")) {
+                sendWhatsAppAudio(instanceName, apiKey, to, base64Media);
+                return;
             }
 
-            var request = new HttpEntity<Object>(body, headers);
-            restTemplate.postForEntity(url, request, String.class);
-            log.info("Mídia local enviada via WhatsApp.");
+            String url = evolutionApiUrl + "/message/sendMedia/" + instanceName;
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("apikey", apiKey);
+
+            String mediaType = "document";
+            String mimeType = "application/octet-stream";
+
+            if (fileName.endsWith(".png")) { mediaType = "image"; mimeType = "image/png"; }
+            else if (fileName.endsWith(".jpg") || fileName.endsWith(".jpeg")) { mediaType = "image"; mimeType = "image/jpeg"; }
+            else if (fileName.endsWith(".gif")) { mediaType = "image"; mimeType = "image/gif"; }
+            else if (fileName.endsWith(".webp")) { mediaType = "image"; mimeType = "image/webp"; }
+            else if (fileName.endsWith(".mp4")) { mediaType = "video"; mimeType = "video/mp4"; }
+            else if (fileName.endsWith(".pdf")) { mediaType = "document"; mimeType = "application/pdf"; }
+
+            Map body = new HashMap();
+            body.put("number", to);
+            body.put("mediatype", mediaType);
+            body.put("mimetype", mimeType);
+            body.put("caption", caption != null ? caption : "");
+            body.put("media", base64Media);
+            body.put("fileName", file.getName());
+            body.put("delay", 1200);
+
+            restTemplate.postForEntity(url, new HttpEntity(body, headers), String.class);
         } catch (Exception e) {
-            log.error("Erro ao enviar mídia via WhatsApp", e);
+            log.error("Falha ao processar envio de midia para a Evolution API: ", e);
+        }
+    }
+
+    private void sendWhatsAppAudio(String instanceName, String apiKey, String to, String base64Audio) {
+        String url = evolutionApiUrl + "/message/sendWhatsAppAudio/" + instanceName;
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("apikey", apiKey);
+
+        Map body = new HashMap();
+        body.put("number", to);
+        body.put("audio", base64Audio);
+        body.put("delay", 1200);
+        body.put("encoding", true);
+
+        try {
+            restTemplate.postForEntity(url, new HttpEntity(body, headers), String.class);
+        } catch (Exception e) {
+            log.error("Falha ao enviar audio para a Evolution API: ", e);
+        }
+    }
+
+    public void sendMediaMessageFromUrl(String instanceName, String apiKey, String to, String caption, String fileUrl, String mimeType) {
+        try {
+            if (mimeType != null && mimeType.startsWith("audio")) {
+                sendWhatsAppAudio(instanceName, apiKey, to, fileUrl);
+                return;
+            }
+
+            String url = evolutionApiUrl + "/message/sendMedia/" + instanceName;
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("apikey", apiKey);
+
+            String mediaType = "image";
+            if (mimeType != null && mimeType.startsWith("video")) mediaType = "video";
+            else if (mimeType != null && mimeType.startsWith("application")) mediaType = "document";
+
+            Map body = new HashMap();
+            body.put("number", to);
+            body.put("mediatype", mediaType);
+            body.put("mimetype", mimeType != null ? mimeType : "image/jpeg");
+            body.put("caption", caption != null ? caption : "");
+            body.put("media", fileUrl);
+            body.put("fileName", "arquivo");
+            body.put("delay", 1200);
+
+            restTemplate.postForEntity(url, new HttpEntity(body, headers), String.class);
+        } catch (Exception e) {
+            log.error("Erro ao enviar midia do Cloudinary para a Evolution API: ", e);
         }
     }
 }

@@ -24,6 +24,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -38,7 +39,6 @@ public class WhatsAppWebhookServiceImpl implements WhatsAppWebhookService {
     private final WhatsAppAccountRepository whatsAppAccountRepository;
     private final CustomerDataRepository customerDataRepository;
 
-    // Para chamar a Evolution API e baixar a mídia
     @Value("${evolution.api.url}")
     private String evolutionApiUrl;
 
@@ -61,16 +61,24 @@ public class WhatsAppWebhookServiceImpl implements WhatsAppWebhookService {
     @Transactional
     public void processWebhookPayload(String instanceName, Map payload) {
         try {
+            // =========================================================================
+            // MODO 1: WHATSAPP CLOUD API OFICIAL DA META (Mark Zuckerberg - Zero RAM)
+            // =========================================================================
+            if ("META_OFFICIAL".equals(instanceName) || "whatsapp_business_account".equals(payload.get("object"))) {
+                processOfficialMetaCloudPayload(payload);
+                return;
+            }
+
+            // =========================================================================
+            // MODO 2: EVOLUTION API (QR Code / Pairing Code)
+            // =========================================================================
             String event = payload.get("event") != null ? String.valueOf(payload.get("event")).toLowerCase() : "";
 
-            // 1. DETECTA DESCONEXAO FEITA PELO CELULAR EM TEMPO REAL
             if (event.contains("connection") || event.contains("status")) {
                 Map data = payload.get("data") instanceof Map ? (Map) payload.get("data") : payload;
                 String state = data.get("state") != null ? String.valueOf(data.get("state")) : "";
                 String status = data.get("status") != null ? String.valueOf(data.get("status")) : "";
                 String statusReason = data.get("statusReason") != null ? String.valueOf(data.get("statusReason")) : "";
-
-                log.info("Webhook Connection Event [{}]: state={}, status={}, reason={}", instanceName, state, status, statusReason);
 
                 if ("close".equalsIgnoreCase(state)
                         || "refused".equalsIgnoreCase(state)
@@ -79,7 +87,6 @@ public class WhatsAppWebhookServiceImpl implements WhatsAppWebhookService {
                         || "loggedOut".equalsIgnoreCase(statusReason)) {
 
                     whatsAppAccountRepository.findByInstanceName(instanceName).ifPresent(acc -> {
-                        // Só apaga se ja estava conectado antes (evita apagar enquanto esta gerando QR code)
                         if (acc.getDisplayPhoneNumber() != null && acc.getDisplayPhoneNumber().startsWith("Conectado")) {
                             log.info("Celular desconectou a sessao! Limpando instancia {} imediatamente.", instanceName);
                             whatsAppAccountRepository.delete(acc);
@@ -127,79 +134,168 @@ public class WhatsAppWebhookServiceImpl implements WhatsAppWebhookService {
 
             if (finalContent.isEmpty()) return;
 
-            log.info("Mensagem WhatsApp recebida -> De: {}, Conteudo: '{}'", userPhoneNumber, finalContent);
-
             userPhoneNumber = userPhoneNumber.split("@")[0];
-            UUID sessionId = UUID.nameUUIDFromBytes(userPhoneNumber.getBytes());
-
-            ChatRequestDTO chatRequest = new ChatRequestDTO(sessionId, account.getTenantId(), finalContent, "WHATSAPP", userPhoneNumber);
-            ChatResponseDTO response = chatService.processFlowMessage(chatRequest);
-
             String pushName = data.containsKey("pushName") ? (String) data.get("pushName") : null;
-            if (pushName != null && !pushName.isBlank()) {
-                customerDataRepository.findBySessionId(sessionId).ifPresent(customer -> {
-                    if (customer.getName() == null) {
-                        customer.setName(pushName);
-                        customerDataRepository.save(customer);
+
+            dispatchToAiAndReply(account, userPhoneNumber, finalContent, pushName, false);
+        } catch (Exception e) {
+            log.error("Erro interno ao processar Webhook do WhatsApp: ", e);
+        }
+    }
+
+    /**
+     * Processa o JSON oficial da WhatsApp Cloud API (Meta Graph API)
+     */
+    private void processOfficialMetaCloudPayload(Map payload) {
+        Object entryObj = payload.get("entry");
+        if (!(entryObj instanceof List)) return;
+
+        List entries = (List) entryObj;
+        for (Object e : entries) {
+            if (!(e instanceof Map)) continue;
+            Map entry = (Map) e;
+            Object changesObj = entry.get("changes");
+            if (!(changesObj instanceof List)) continue;
+
+            for (Object c : (List) changesObj) {
+                if (!(c instanceof Map)) continue;
+                Map change = (Map) c;
+                Object valObj = change.get("value");
+                if (!(valObj instanceof Map)) continue;
+                Map value = (Map) valObj;
+
+                Map metadata = value.get("metadata") instanceof Map ? (Map) value.get("metadata") : null;
+                if (metadata == null || metadata.get("phone_number_id") == null) continue;
+
+                String phoneNumberId = String.valueOf(metadata.get("phone_number_id"));
+
+                WhatsAppAccountEntity account = (WhatsAppAccountEntity) whatsAppAccountRepository
+                        .findByPhoneNumberId(phoneNumberId)
+                        .orElse(null);
+
+                if (account == null) {
+                    log.warn("Nenhuma conta encontrada para o phone_number_id oficial da Meta: {}", phoneNumberId);
+                    continue;
+                }
+
+                String pushName = null;
+                if (value.get("contacts") instanceof List) {
+                    List contacts = (List) value.get("contacts");
+                    if (!contacts.isEmpty() && contacts.get(0) instanceof Map) {
+                        Map firstContact = (Map) contacts.get(0);
+                        if (firstContact.get("profile") instanceof Map) {
+                            Object nameObj = ((Map) firstContact.get("profile")).get("name");
+                            if (nameObj != null) pushName = String.valueOf(nameObj);
+                        }
                     }
-                });
+                }
+
+                Object messagesObj = value.get("messages");
+                if (!(messagesObj instanceof List)) continue;
+
+                for (Object m : (List) messagesObj) {
+                    if (!(m instanceof Map)) continue;
+                    Map msg = (Map) m;
+
+                    String from = msg.get("from") != null ? String.valueOf(msg.get("from")) : null;
+                    if (from == null) continue;
+
+                    String userText = null;
+                    if (msg.get("text") instanceof Map) {
+                        Object bodyObj = ((Map) msg.get("text")).get("body");
+                        if (bodyObj != null) userText = String.valueOf(bodyObj);
+                    } else if (msg.get("interactive") instanceof Map) {
+                        Map interactive = (Map) msg.get("interactive");
+                        if (interactive.get("button_reply") instanceof Map) {
+                            userText = String.valueOf(((Map) interactive.get("button_reply")).get("title"));
+                        } else if (interactive.get("list_reply") instanceof Map) {
+                            userText = String.valueOf(((Map) interactive.get("list_reply")).get("title"));
+                        }
+                    }
+
+                    if (userText == null || userText.isBlank()) continue;
+
+                    log.info("Mensagem Oficial Meta Cloud recebida -> De: {}, Texto: '{}'", from, userText);
+                    dispatchToAiAndReply(account, from, userText, pushName, true);
+                }
             }
+        }
+    }
 
-            // CORREÇÃO CRÍTICA: Enviar mediante URL se estiver na nuvem (Cloudinary) ou ficheiro local
-            if (response != null) {
-                String respText = response.response();
+    /**
+     * Envia a mensagem para o motor de IA / Flow Engine do RivalChat e responde pelo canal correto
+     */
+    private void dispatchToAiAndReply(WhatsAppAccountEntity account,
+                                      String userPhoneNumber,
+                                      String finalContent,
+                                      String pushName,
+                                      boolean isOfficialMeta) {
+        UUID sessionId = UUID.nameUUIDFromBytes(userPhoneNumber.getBytes());
 
-                if (respText != null && (respText.contains("|||") || respText.startsWith("TEXT:") || respText.startsWith("IMAGE:") || respText.startsWith("AUDIO:") || respText.startsWith("VIDEO:"))) {
-                    String[] parts = respText.split("\\|\\|\\|");
-                    for (String part : parts) {
-                        if (part.startsWith("IMAGE:") || part.startsWith("AUDIO:") || part.startsWith("VIDEO:")) {
-                            String url = part.substring(6).trim();
-                            String mime = part.startsWith("AUDIO:") ? "audio/webm" : (part.startsWith("VIDEO:") ? "video/mp4" : "image/jpeg");
+        ChatRequestDTO chatRequest = new ChatRequestDTO(sessionId, account.getTenantId(), finalContent, "WHATSAPP", userPhoneNumber);
+        ChatResponseDTO response = chatService.processFlowMessage(chatRequest);
 
-                            if (url.startsWith("http")) {
-                                // Manda diretamente da Nuvem (Cloudinary)
-                                whatsAppSenderService.sendMediaMessageFromUrl(account.getInstanceName(), account.getEvolutionApiKey(), userPhoneNumber, "", url, mime);
-                            } else {
-                                // Manda do disco local
-                                File mediaFile = getLocalFileFromUrl(url);
-                                if (mediaFile != null && mediaFile.exists()) {
-                                    whatsAppSenderService.sendMediaMessage(account.getInstanceName(), account.getEvolutionApiKey(), userPhoneNumber, "", mediaFile);
-                                }
-                            }
-                        } else if (part.startsWith("TEXT:")) {
-                            whatsAppSenderService.sendMessage(account.getInstanceName(), account.getEvolutionApiKey(), userPhoneNumber, part.substring(5).trim());
+        if (pushName != null && !pushName.isBlank()) {
+            customerDataRepository.findBySessionId(sessionId).ifPresent(customer -> {
+                if (customer.getName() == null) {
+                    customer.setName(pushName);
+                    customerDataRepository.save(customer);
+                }
+            });
+        }
+
+        if (response == null) return;
+        String respText = response.response();
+        String apiToken = account.getEvolutionApiKey();
+
+        if (respText != null && (respText.contains("|||") || respText.startsWith("TEXT:") || respText.startsWith("IMAGE:") || respText.startsWith("AUDIO:") || respText.startsWith("VIDEO:"))) {
+            String[] parts = respText.split("\\|\\|\\|");
+            for (String part : parts) {
+                if (part.startsWith("IMAGE:") || part.startsWith("AUDIO:") || part.startsWith("VIDEO:")) {
+                    String url = part.substring(6).trim();
+                    String mime = part.startsWith("AUDIO:") ? "audio/webm" : (part.startsWith("VIDEO:") ? "video/mp4" : "image/jpeg");
+
+                    if (isOfficialMeta) {
+                        whatsAppSenderService.sendOfficialMetaMediaFromUrl(account.getPhoneNumberId(), apiToken, userPhoneNumber, "", url, mime);
+                    } else if (url.startsWith("http")) {
+                        whatsAppSenderService.sendMediaMessageFromUrl(account.getInstanceName(), apiToken, userPhoneNumber, "", url, mime);
+                    } else {
+                        File mediaFile = getLocalFileFromUrl(url);
+                        if (mediaFile != null && mediaFile.exists()) {
+                            whatsAppSenderService.sendMediaMessage(account.getInstanceName(), apiToken, userPhoneNumber, "", mediaFile);
                         }
                     }
-                } else {
-                    // IA / MENSAGENS COMUNS (Modo Legado)
-                    if (response.audioUrl() != null && !response.audioUrl().isBlank()) {
-                        if (response.audioUrl().startsWith("http")) {
-                            whatsAppSenderService.sendMediaMessageFromUrl(account.getInstanceName(), account.getEvolutionApiKey(), userPhoneNumber, "", response.audioUrl(), "audio/webm");
-                        } else {
-                            File audioFile = getLocalFileFromUrl(response.audioUrl());
-                            if (audioFile != null && audioFile.exists()) {
-                                whatsAppSenderService.sendMediaMessage(account.getInstanceName(), account.getEvolutionApiKey(), userPhoneNumber, "", audioFile);
-                            }
-                        }
-                    }
-                    if (response.imageUrl() != null && !response.imageUrl().isBlank()) {
-                        if (response.imageUrl().startsWith("http")) {
-                            whatsAppSenderService.sendMediaMessageFromUrl(account.getInstanceName(), account.getEvolutionApiKey(), userPhoneNumber, "", response.imageUrl(), "image/jpeg");
-                        } else {
-                            File mediaFile = getLocalFileFromUrl(response.imageUrl());
-                            if (mediaFile != null && mediaFile.exists()) {
-                                whatsAppSenderService.sendMediaMessage(account.getInstanceName(), account.getEvolutionApiKey(), userPhoneNumber, "", mediaFile);
-                            }
-                        }
-                    }
-                    if (respText != null && !respText.isBlank()) {
-                        whatsAppSenderService.sendMessage(account.getInstanceName(), account.getEvolutionApiKey(), userPhoneNumber, respText);
+                } else if (part.startsWith("TEXT:")) {
+                    String txt = part.substring(5).trim();
+                    if (isOfficialMeta) {
+                        whatsAppSenderService.sendOfficialMetaTextMessage(account.getPhoneNumberId(), apiToken, userPhoneNumber, txt);
+                    } else {
+                        whatsAppSenderService.sendMessage(account.getInstanceName(), apiToken, userPhoneNumber, txt);
                     }
                 }
             }
-
-        } catch (Exception e) {
-            log.error("Erro interno ao processar Webhook da Evolution API: ", e);
+        } else {
+            if (response.audioUrl() != null && !response.audioUrl().isBlank()) {
+                if (isOfficialMeta) {
+                    whatsAppSenderService.sendOfficialMetaMediaFromUrl(account.getPhoneNumberId(), apiToken, userPhoneNumber, "", response.audioUrl(), "audio/webm");
+                } else if (response.audioUrl().startsWith("http")) {
+                    whatsAppSenderService.sendMediaMessageFromUrl(account.getInstanceName(), apiToken, userPhoneNumber, "", response.audioUrl(), "audio/webm");
+                }
+            }
+            if (response.imageUrl() != null && !response.imageUrl().isBlank()) {
+                if (isOfficialMeta) {
+                    whatsAppSenderService.sendOfficialMetaMediaFromUrl(account.getPhoneNumberId(), apiToken, userPhoneNumber, "", response.imageUrl(), "image/jpeg");
+                } else if (response.imageUrl().startsWith("http")) {
+                    whatsAppSenderService.sendMediaMessageFromUrl(account.getInstanceName(), apiToken, userPhoneNumber, "", response.imageUrl(), "image/jpeg");
+                }
+            }
+            if (respText != null && !respText.isBlank()) {
+                if (isOfficialMeta) {
+                    whatsAppSenderService.sendOfficialMetaTextMessage(account.getPhoneNumberId(), apiToken, userPhoneNumber, respText);
+                } else {
+                    whatsAppSenderService.sendMessage(account.getInstanceName(), apiToken, userPhoneNumber, respText);
+                }
+            }
         }
     }
 
@@ -233,7 +329,6 @@ public class WhatsAppWebhookServiceImpl implements WhatsAppWebhookService {
             if (mediaType == null) return null;
 
             String url = evolutionApiUrl + "/chat/getBase64FromMediaMessage/" + instanceName;
-
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
             headers.set("apikey", apiKey);
@@ -248,7 +343,6 @@ public class WhatsAppWebhookServiceImpl implements WhatsAppWebhookService {
             if (responseBody != null && responseBody.containsKey("base64")) {
                 String base64Data = (String) responseBody.get("base64");
                 if (base64Data == null || base64Data.isBlank()) return null;
-
                 if (base64Data.contains(",")) base64Data = base64Data.split(",")[1];
 
                 byte[] decodedBytes = Base64.getDecoder().decode(base64Data);
