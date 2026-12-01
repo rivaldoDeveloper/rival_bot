@@ -1,0 +1,25 @@
+server:
+  port: ${PORT:8761}
+
+spring:
+  application:
+    name: service-discovery
+
+eureka:
+  instance:
+    hostname: ${EUREKA_HOSTNAME:localhost}
+  client:
+    # Como ele é o próprio servidor Eureka, não registra a si mesmo nem busca registro
+    register-with-eureka: false
+    fetch-registry: false
+    service-url:
+      defaultZone: http://${eureka.instance.hostname}:${server.port}/eureka/
+  server:
+    # Evita avisos vermelhos falsos no painel durante desenvolvimento local
+    enable-self-preservation: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
