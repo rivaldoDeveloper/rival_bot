@@ -1,0 +1,35 @@
+server:
+  port: ${PORT:8888}
+
+spring:
+  application:
+    name: config-api
+  config:
+    # Lê automaticamente o arquivo env.properties se ele existir na pasta config-api
+    import: "optional:file:./env.properties,optional:file:./config-api/env.properties"
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:git}
+  security:
+    user:
+      name: ${CONFIG_USER:rival_admin}
+      password: ${CONFIG_PASSWORD:rival_secret_2026}
+  cloud:
+    config:
+      server:
+        git:
+          uri: ${CONFIG_GIT_URI:https://github.com/rivaldoDeveloper/rivalbot-configs.git}
+          # Ajustado para 'master' (ou pode usar ${CONFIG_GIT_BRANCH:master})
+          default-label: ${CONFIG_GIT_BRANCH:master}
+          username: ${CONFIG_GIT_USER:rivaldoDeveloper}
+          password: ${CONFIG_GIT_TOKEN}
+          clone-on-start: true
+          force-pull: true
+          timeout: 15
+        native:
+          search-locations: classpath:/config
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,refresh
