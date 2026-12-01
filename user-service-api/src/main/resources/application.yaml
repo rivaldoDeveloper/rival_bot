@@ -1,31 +1,12 @@
-server:
-  port: 8081
-
 spring:
   application:
     name: user-service-api
-
-  datasource:
-    url: ${JDBC_POSTGRES:jdbc:postgresql://ep-still-union-ae9q1fgu-pooler.c-2.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require}
-    username: ${NEON_DB_USER:neondb_owner}
-    password: ${NEON_DB_PASSWORD:npg_lZhcVq9WadG0}
-    driver-class-name: org.postgresql.Driver
-    hikari:
-      max-lifetime: 240000
-      keepalive-time: 30000
-
-  jpa:
-    hibernate:
-      ddl-auto: update
-    show-sql: true
-    properties:
-      hibernate:
-        format_sql: true
-        dialect: org.hibernate.dialect.PostgreSQLDialect
-
-# === CONFIGURAÇÃO STRIPE ===
-stripe:
-  api-key: ${STRIPE_SECRET_KEY:sk_test_51US5u0HynH6JXlKuIMNdfd7O7rVwKYJVPcP1fe93hXctkdr6o1KWfooBUFadDWpFbzJ4ZV5TNoxGXwaHJltpP89b00trJbphHQ}
-  webhook-secret: ${STRIPE_WEBHOOK_SECRET:whsec_seu_segredo_webhook_aqui}
-  success-url: "http://localhost:4200/dashboard?payment=success"
-  cancel-url: "http://localhost:4200/dashboard?payment=cancelled"
+  profiles:
+    # 'dev' casa exatamente com o arquivo user-service-api-dev.yml lá no GitHub!
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  config:
+    import: "configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
+  cloud:
+    config:
+      username: ${CONFIG_USER:rival_admin}
+      password: ${CONFIG_PASSWORD:rival_secret_2026}
