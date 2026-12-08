@@ -12,3 +12,9 @@ spring:
         config:
           default:
             loggerLevel: FULL # Mostra nos logs os detalhes das chamadas internas (ótimo para debug)
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
