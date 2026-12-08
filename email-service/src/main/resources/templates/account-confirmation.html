@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body style="font-family: Arial, sans-serif; background-color: #f4f6f9; padding: 30px;">
+<div style="max-width: 520px; margin: 0 auto; background: #ffffff; padding: 32px; border-radius: 10px;">
+    <h2 style="color: #1e293b; margin-top: 0;">Bem-vindo ao RivalChat, <span th:text="${userName}">Usuário</span>!</h2>
+    <p style="color: #475569; line-height: 1.6;">
+        Para liberar o seu primeiro acesso à plataforma, confirme o seu endereço de e-mail clicando no botão abaixo:
+    </p>
+    <div style="text-align: center; margin: 28px 0;">
+        <a th:href="${payload}"
+           style="background-color: #2563eb; color: #ffffff; padding: 14px 28px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
+            Confirmar Minha Conta
+        </a>
+    </div>
+    <p style="color: #94a3b8; font-size: 12px;">Este link expira em 24 horas. Se você não criou esta conta, ignore este e-mail.</p>
+</div>
+</body>
+</html>
