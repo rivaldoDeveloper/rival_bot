@@ -1,4 +1,4 @@
-package com.rivaldo.email_service;
+package com.rival.email_service;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
