@@ -25,14 +25,19 @@ public class DashboardController {
     }
 
     @GetMapping("/summary/{userId}")
-    public ResponseEntity<DashboardResponseDTO> getDashboardSummary(@PathVariable UUID userId) {
+    public ResponseEntity<DashboardResponseDTO> getDashboardSummary(
+            @PathVariable UUID userId,
+            @RequestHeader(value = "X-User-Id", required = false) UUID loggedUserId) {
         Object user = null;
         Object sessions = Collections.emptyList();
 
-        try {
-            user = userClient.getUserById(userId);
-        } catch (Exception e) {
-            log.warn("Nao foi possivel carregar dados do usuario {}: {}", userId, e.getMessage());
+        // Usa sempre o usuario do login (cabecalho do gateway): o ID da rota podia ser o de outra pessoa
+        if (loggedUserId != null) {
+            try {
+                user = userClient.getUserById(loggedUserId);
+            } catch (Exception e) {
+                log.warn("Nao foi possivel carregar dados do usuario {}: {}", loggedUserId, e.getMessage());
+            }
         }
 
         try {
