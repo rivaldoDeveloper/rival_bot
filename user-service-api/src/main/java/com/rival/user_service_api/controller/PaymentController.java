@@ -4,6 +4,7 @@ import com.rival.user_service_api.dto.payment.CheckoutResponseDTO;
 import com.rival.user_service_api.dto.payment.CreateCheckoutRequestDTO;
 import com.rival.user_service_api.service.StripePaymentService;
 import com.rival.user_service_api.service.StripeWebhookService;
+import com.rival.user_service_api.util.AccessGuard;
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.model.Event;
 import com.stripe.net.Webhook;
@@ -16,6 +17,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/payments")
@@ -37,7 +40,10 @@ public class PaymentController {
 
     @Operation(summary = "Criar Checkout de Assinatura", description = "Gera a URL de pagamento da Stripe para assinar um plano.")
     @PostMapping("/checkout")
-    public ResponseEntity<?> createCheckout(@Valid @RequestBody CreateCheckoutRequestDTO dto) {
+    public ResponseEntity<?> createCheckout(
+            @RequestHeader(value = "X-Tenant-Id", required = false) UUID loggedTenantId,
+            @Valid @RequestBody CreateCheckoutRequestDTO dto) {
+        AccessGuard.requireSameTenant(dto.tenantId(), loggedTenantId);
         try {
             CheckoutResponseDTO response = stripePaymentService.createSubscriptionCheckout(dto);
             return ResponseEntity.ok(response);

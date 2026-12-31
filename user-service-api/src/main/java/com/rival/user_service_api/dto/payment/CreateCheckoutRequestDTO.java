@@ -9,5 +9,9 @@ public record CreateCheckoutRequestDTO(
         UUID tenantId,
 
         @NotBlank(message = "O ID do Preço da Stripe é obrigatório")
-        String priceId // ex: "price_1N..." do painel da Stripe
+        String priceId, // ex: "price_1N..." do painel da Stripe
+
+        boolean embedded, // true: pagamento dentro do painel; omitido: página da Stripe
+
+        String locale // idioma do painel (pt, en, es); omitido: o do navegador
 ) {}

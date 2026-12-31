@@ -17,4 +17,6 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
 
     // Método para listar todos os utilizadores de um Tenant específico com paginação
     Page<UserEntity> findByTenantId(UUID tenantId, Pageable pageable);
+
+    Optional<UserEntity> findByIdAndTenantId(UUID id, UUID tenantId);
 }

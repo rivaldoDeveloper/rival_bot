@@ -7,6 +7,7 @@ import com.rival.user_service_api.dto.UserResponseDTO;
 import com.rival.user_service_api.entity.TenantEntity;
 import com.rival.user_service_api.entity.UserEntity;
 import com.rival.user_service_api.repository.TenantRepository;
+import com.rival.user_service_api.exception.AccessDeniedToResourceException;
 import com.rival.user_service_api.repository.UserRepository;
 import jakarta.transaction.Transactional;
 import org.springframework.data.domain.Page;
@@ -61,6 +62,14 @@ public class UserService {
                 .orElse(false);
     }
 
+    /** Utilizador de outra empresa é tratado como inexistente. */
+    public UserResponseDTO getUserOfTenant(UUID userId, UUID tenantId) {
+        return userRepository.findByIdAndTenantId(userId, tenantId)
+                .map(u -> new UserResponseDTO(u.getId(), u.getName(), u.getEmail(), u.isActive(), u.getAvatarUrl(), u.getThemePreference()))
+                .orElseThrow(() -> new AccessDeniedToResourceException("Utilizador não encontrado nesta empresa."));
+    }
+
+    // Uso interno entre serviços: a rota /api/internal não é exposta pelo gateway
     public UserResponseDTO getUserById(UUID userId) {
         return userRepository.findById(userId)
                 .map(u -> new UserResponseDTO(u.getId(), u.getName(), u.getEmail(), u.isActive(), u.getAvatarUrl(), u.getThemePreference()))

@@ -31,6 +31,10 @@ public class StripePaymentService {
     @Value("${stripe.cancel-url}")
     private String cancelUrl;
 
+    // Só usada no checkout incorporado, quando o banco exige sair do painel
+    @Value("${stripe.return-url:http://localhost:4200/subscription?payment=success}")
+    private String returnUrl;
+
     private final TenantRepository tenantRepository;
 
     public StripePaymentService(TenantRepository tenantRepository) {
@@ -63,23 +67,43 @@ public class StripePaymentService {
         }
 
         // Cria a sessão de Checkout segura na Stripe
-        SessionCreateParams sessionParams = SessionCreateParams.builder()
+        SessionCreateParams sessionParams = buildSessionParams(dto, customerId);
+
+        Session session = Session.create(sessionParams);
+        log.info("Sessão de Checkout criada para Tenant {}: {}", tenant.getName(), session.getId());
+
+        return new CheckoutResponseDTO(session.getUrl(), session.getClientSecret());
+    }
+
+    private static SessionCreateParams.Locale resolveLocale(String locale) {
+        return switch (locale == null ? "" : locale) {
+            case "pt" -> SessionCreateParams.Locale.PT_BR;
+            case "en" -> SessionCreateParams.Locale.EN;
+            case "es" -> SessionCreateParams.Locale.ES;
+            default -> SessionCreateParams.Locale.AUTO;
+        };
+    }
+
+    SessionCreateParams buildSessionParams(CreateCheckoutRequestDTO dto, String customerId) {
+        SessionCreateParams.Builder params = SessionCreateParams.builder()
                 .setCustomer(customerId)
                 .setMode(SessionCreateParams.Mode.SUBSCRIPTION)
-                .setSuccessUrl(successUrl)
-                .setCancelUrl(cancelUrl)
+                .setLocale(resolveLocale(dto.locale()))
                 .addLineItem(
                         SessionCreateParams.LineItem.builder()
                                 .setPrice(dto.priceId())
                                 .setQuantity(1L)
                                 .build()
                 )
-                .putMetadata("tenantId", tenant.getId().toString())
-                .build();
+                .putMetadata("tenantId", dto.tenantId().toString());
 
-        Session session = Session.create(sessionParams);
-        log.info("Sessão de Checkout criada para Tenant {}: {}", tenant.getName(), session.getUrl());
-
-        return new CheckoutResponseDTO(session.getUrl());
+        if (dto.embedded()) {
+            params.setUiMode(SessionCreateParams.UiMode.EMBEDDED)
+                    .setRedirectOnCompletion(SessionCreateParams.RedirectOnCompletion.IF_REQUIRED)
+                    .setReturnUrl(returnUrl);
+        } else {
+            params.setSuccessUrl(successUrl).setCancelUrl(cancelUrl);
+        }
+        return params.build();
     }
 }

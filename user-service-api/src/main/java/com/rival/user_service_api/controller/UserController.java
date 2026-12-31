@@ -5,6 +5,7 @@ import com.rival.user_service_api.dto.UpdateProfileRequestDTO;
 import com.rival.user_service_api.dto.UserRequestDTO;
 import com.rival.user_service_api.dto.UserResponseDTO;
 import com.rival.user_service_api.service.UserService;
+import com.rival.user_service_api.util.AccessGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -39,7 +40,9 @@ public class UserController {
     @PostMapping
     public ResponseEntity<UserResponseDTO> create(
             @PathVariable UUID tenantId,
+            @RequestHeader(value = "X-Tenant-Id", required = false) UUID loggedTenantId,
             @RequestBody UserRequestDTO dto) {
+        AccessGuard.requireSameTenant(tenantId, loggedTenantId);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(userService.createUser(tenantId, dto));
     }
@@ -49,7 +52,9 @@ public class UserController {
     @GetMapping
     public ResponseEntity<Page<UserResponseDTO>> findAllByTenant(
             @PathVariable UUID tenantId,
+            @RequestHeader(value = "X-Tenant-Id", required = false) UUID loggedTenantId,
             @ParameterObject Pageable pageable) {
+        AccessGuard.requireSameTenant(tenantId, loggedTenantId);
 
         return ResponseEntity.ok(userService.getUsersByTenant(tenantId, pageable));
     }
@@ -57,24 +62,36 @@ public class UserController {
     @Operation(summary = "Buscar Utilizador por ID", description = "Retorna os detalhes de um utilizador específico.")
     @ApiResponse(responseCode = "200", description = "Utilizador encontrado")
     @GetMapping("/{id}")
-    public ResponseEntity<UserResponseDTO> findById(@PathVariable UUID id) {
-        // Precisamos criar este método no UserService também!
-        return ResponseEntity.ok(userService.getUserById(id));
+    public ResponseEntity<UserResponseDTO> findById(
+            @PathVariable UUID tenantId,
+            @PathVariable UUID id,
+            @RequestHeader(value = "X-Tenant-Id", required = false) UUID loggedTenantId) {
+        return ResponseEntity.ok(userService.getUserOfTenant(id, AccessGuard.requireSameTenant(tenantId, loggedTenantId)));
     }
 
     @Operation(summary = "Atualizar Perfil", description = "Altera o nome e e-mail do utilizador autenticado.")
     @PutMapping("/{id}/profile")
     public ResponseEntity<UserResponseDTO> updateProfile(
+            @PathVariable UUID tenantId,
             @PathVariable UUID id,
+            @RequestHeader(value = "X-Tenant-Id", required = false) UUID loggedTenantId,
+            @RequestHeader(value = "X-User-Id", required = false) UUID loggedUserId,
             @Valid @RequestBody UpdateProfileRequestDTO dto) {
+        AccessGuard.requireSameTenant(tenantId, loggedTenantId);
+        AccessGuard.requireSameUser(id, loggedUserId);
         return ResponseEntity.ok(userService.updateProfile(id, dto));
     }
 
     @Operation(summary = "Alterar Palavra-passe", description = "Valida a palavra-passe atual e atualiza para a nova senha encriptada.")
     @PutMapping("/{id}/password")
     public ResponseEntity<Map<String, String>> updatePassword(
+            @PathVariable UUID tenantId,
             @PathVariable UUID id,
+            @RequestHeader(value = "X-Tenant-Id", required = false) UUID loggedTenantId,
+            @RequestHeader(value = "X-User-Id", required = false) UUID loggedUserId,
             @Valid @RequestBody UpdatePasswordRequestDTO dto) {
+        AccessGuard.requireSameTenant(tenantId, loggedTenantId);
+        AccessGuard.requireSameUser(id, loggedUserId);
         userService.updatePassword(id, dto);
         return ResponseEntity.ok(Map.of("message", "Palavra-passe alterada com sucesso."));
     }

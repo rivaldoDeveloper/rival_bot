@@ -3,6 +3,7 @@ package com.rival.user_service_api.controller;
 import com.rival.user_service_api.dto.TenantRequestDTO;
 import com.rival.user_service_api.dto.TenantResponseDTO;
 import com.rival.user_service_api.service.TenantService;
+import com.rival.user_service_api.util.AccessGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -13,6 +14,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/tenants")
@@ -35,10 +38,12 @@ public class TenantController {
         return ResponseEntity.status(HttpStatus.CREATED).body(tenantService.createTenant(dto));
     }
 
-    @Operation(summary = "Listar todos os Tenants")
+    @Operation(summary = "Consultar a empresa do login")
     @ApiResponse(responseCode = "200", description = "Lista paginada retornada com sucesso")
     @GetMapping
-    public ResponseEntity<Page<TenantResponseDTO>> findAll(@ParameterObject Pageable pageable) {
-        return ResponseEntity.ok(tenantService.getAllTenants(pageable));
+    public ResponseEntity<Page<TenantResponseDTO>> findAll(
+            @RequestHeader(value = "X-Tenant-Id", required = false) UUID loggedTenantId,
+            @ParameterObject Pageable pageable) {
+        return ResponseEntity.ok(tenantService.getOwnTenant(AccessGuard.requireTenant(loggedTenantId), pageable));
     }
 }
