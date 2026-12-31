@@ -1,0 +1,226 @@
+# Sobe tudo: docker compose up -d --build
+# Variável sem valor (ex.: "MAIL_USERNAME:") vem do .env; se não estiver lá, vale o padrão da API.
+name: rivalbot
+
+x-api: &api
+  restart: unless-stopped
+  networks: [rivalbot]
+
+x-env: &env
+  TZ: America/Sao_Paulo
+  JAVA_TOOL_OPTIONS: -Xmx512m
+  EUREKA_URL: http://service-discovery:8761/eureka/
+  CONFIG_SERVER_URL: http://config-api:8888
+  CONFIG_USER:
+  CONFIG_PASSWORD:
+
+x-health: &health
+  interval: 10s
+  timeout: 3s
+  retries: 5
+  start_period: 180s
+  start_interval: 3s
+
+x-rabbit: &rabbit
+  RABBITMQ_ENABLED: "true"
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_USER: rival
+  RABBITMQ_PASS: ${RABBITMQ_PASS:-rival_local}
+
+x-database: &database
+  JDBC_POSTGRES:
+  NEON_DB_USER:
+  NEON_DB_PASSWORD:
+
+services:
+  # ---------- Infraestrutura ----------
+  service-discovery:
+    <<: *api
+    build: { context: ., args: { SERVICE: service-discovery } }
+    environment:
+      <<: *env
+      EUREKA_HOSTNAME: service-discovery
+    ports: ["127.0.0.1:8761:8761"] # painel do Eureka
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8761"]
+
+  config-api:
+    <<: *api
+    build: { context: ., args: { SERVICE: config-api } }
+    environment:
+      <<: *env
+      CONFIG_GIT_TOKEN: ${CONFIG_GIT_TOKEN:?preencha CONFIG_GIT_TOKEN no arquivo .env}
+      CONFIG_GIT_URI:
+      CONFIG_GIT_USER:
+      CONFIG_GIT_BRANCH:
+    depends_on:
+      service-discovery: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8888"]
+
+  # Fila de e-mails: guarda os pedidos se o email-service estiver parado
+  rabbitmq:
+    <<: *api
+    image: rabbitmq:4-management-alpine
+    hostname: rabbitmq # o RabbitMQ guarda os dados pelo nome da máquina
+    environment:
+      RABBITMQ_DEFAULT_USER: rival
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-rival_local}
+    ports: ["127.0.0.1:15672:15672"] # painel da fila, só nesta máquina
+    volumes: ["rabbitmq_data:/var/lib/rabbitmq"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      timeout: 10s
+
+  # ---------- APIs ----------
+  # Única porta de entrada. As outras APIs confiam no gateway para validar o login: não publique as portas delas
+  api-gateway:
+    <<: *api
+    build: { context: ., args: { SERVICE: api-gateway } }
+    environment:
+      <<: *env
+      USER_SERVICE_URL: http://user-service-api:8081
+      CHATBOT_URL: http://chatbot:8083
+      CHATBOT_WS_URL: ws://chatbot:8083
+      HELPDESK_BFF_URL: http://helpdesk-bff:8084
+    ports: ["8080:8080"]
+    depends_on:
+      user-service-api: { condition: service_healthy }
+      chatbot: { condition: service_healthy }
+      helpdesk-bff: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8080"]
+
+  user-service-api:
+    <<: *api
+    build: { context: ., args: { SERVICE: user-service-api } }
+    environment:
+      <<: [*env, *database, *rabbit]
+      STRIPE_SECRET_KEY:
+      STRIPE_WEBHOOK_SECRET:
+    depends_on:
+      config-api: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8081"]
+
+  auth-service-api:
+    <<: *api
+    build: { context: ., args: { SERVICE: auth-service-api } }
+    environment:
+      <<: *env
+      USER_SERVICE_URL: http://user-service-api:8081
+    depends_on:
+      service-discovery: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8082"]
+
+  chatbot:
+    <<: *api
+    build: { context: ., target: runtime-ocr, args: { SERVICE: chatbot } }
+    environment:
+      <<: [*env, *database]
+      JAVA_TOOL_OPTIONS: -Xmx1g # recebe arquivos de até 50 MB
+      EVOLUTION_API_URL: http://evolution-api:8080
+      EVOLUTION_WEBHOOK_BASE_URL: http://chatbot:8083
+      EVOLUTION_GLOBAL_APIKEY: ${EVOLUTION_GLOBAL_APIKEY:-sua_chave_global_aqui}
+      GEMINI_API_KEY:
+      WHATSAPP_VERIFY_TOKEN:
+      CLOUDINARY_CLOUD_NAME:
+      CLOUDINARY_API_KEY:
+      CLOUDINARY_API_SECRET:
+    depends_on:
+      config-api: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8083"]
+
+  helpdesk-bff:
+    <<: *api
+    build: { context: ., args: { SERVICE: helpdesk-bff } }
+    environment:
+      <<: *env
+      CHATBOT_URL: http://chatbot:8083
+      USER_SERVICE_URL: http://user-service-api:8081
+    depends_on:
+      service-discovery: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8084"]
+
+  email-service:
+    <<: *api
+    build: { context: ., args: { SERVICE: email-service } }
+    environment:
+      <<: [*env, *rabbit]
+      MAIL_USERNAME:
+      MAIL_APP_PASSWORD:
+    depends_on:
+      config-api: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8085"]
+
+  # ---------- WhatsApp (Evolution API) ----------
+  evolution-api:
+    <<: *api
+    image: evoapicloud/evolution-api:v2.3.8 # a 2.4.0 responde 503 até registrar uma licença
+    environment:
+      CONFIG_SESSION_PHONE_CLIENT: RivalChat
+      CONFIG_SESSION_PHONE_NAME: Chrome
+      CONFIG_SESSION_PHONE_VERSION: 2.3000.1015901307
+      SERVER_URL: http://localhost:8085
+      CORS_ORIGIN: "*"
+      CORS_METHODS: POST,GET,PUT,DELETE
+      AUTHENTICATION_TYPE: apikey
+      AUTHENTICATION_API_KEY: ${EVOLUTION_GLOBAL_APIKEY:-sua_chave_global_aqui}
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://postgres:postgres123@postgres-evo:5432/evolution?schema=public
+      DATABASE_CONNECTION_CLIENT_NAME: evolution_api
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: redis://redis-evo:6379/6
+      CACHE_REDIS_PREFIX_KEY: evo
+      CACHE_LOCAL_ENABLED: "false"
+      WEBHOOK_GLOBAL_ENABLED: "false"
+    ports: ["127.0.0.1:8085:8080"] # painel do Evolution, só nesta máquina
+    volumes:
+      - evolution_instances:/evolution/instances
+      - evolution_store:/evolution/store
+    depends_on:
+      postgres-evo: { condition: service_healthy }
+      redis-evo: { condition: service_started }
+
+  postgres-evo:
+    <<: *api
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+      POSTGRES_DB: evolution
+    volumes: ["postgres_evo_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      retries: 10
+
+  redis-evo:
+    <<: *api
+    image: redis:alpine
+    volumes: ["redis_evo_data:/data"]
+
+networks:
+  rivalbot:
+
+volumes:
+  evolution_instances:
+  evolution_store:
+  postgres_evo_data:
+  redis_evo_data:
+  rabbitmq_data:

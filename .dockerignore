@@ -1,0 +1,8 @@
+# Só o código entra na imagem: nada de segredos, builds locais ou arquivos de clientes
+.git
+**/.env
+**/env.properties
+**/.idea
+**/target
+**/uploads
+**/jna_tmp_lib
