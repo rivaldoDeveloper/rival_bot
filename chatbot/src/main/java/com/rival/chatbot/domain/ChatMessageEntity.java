@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
+@EntityListeners(LiveChatEntityListener.class)
 @Table(name = "chat_messages", indexes = {
         @Index(name = "idx_chat_session_created", columnList = "sessionId, createdAt")
 })

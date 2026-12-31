@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 
 @Entity
+@EntityListeners(LiveChatEntityListener.class)
 @Table(name = "customer_data", indexes = {
         @Index(name = "idx_customer_session", columnList = "sessionId"),
         @Index(name = "idx_customer_tenant_updated", columnList = "tenantId, updatedAt DESC"),
