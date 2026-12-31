@@ -53,6 +53,12 @@
 			<scope>runtime</scope>
 		</dependency>
 
+		<!-- Fila de e-mails -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-amqp</artifactId>
+		</dependency>
+
 		<!-- Validações -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

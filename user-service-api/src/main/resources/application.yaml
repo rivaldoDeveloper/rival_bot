@@ -4,6 +4,16 @@ spring:
   profiles:
     # 'dev' casa exatamente com o arquivo user-service-api-dev.yml lá no GitHub!
     active: ${SPRING_PROFILES_ACTIVE:dev}
+  # Só é usado com RABBITMQ_ENABLED=true. Sem ele, o email-service é chamado por HTTP
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASS:guest}
+    connection-timeout: 3s
+    template:
+      retry:
+        enabled: true # 3 tentativas
   config:
     import: "configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
   cloud:
@@ -16,3 +26,12 @@ eureka:
       defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
   instance:
     prefer-ip-address: true
+
+rival:
+  rabbitmq:
+    enabled: ${RABBITMQ_ENABLED:false}
+
+management:
+  health:
+    rabbit:
+      enabled: ${RABBITMQ_ENABLED:false}
