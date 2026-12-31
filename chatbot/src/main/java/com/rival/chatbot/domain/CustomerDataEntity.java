@@ -1,6 +1,7 @@
 package com.rival.chatbot.domain;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.BatchSize;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
@@ -11,6 +12,7 @@ import java.util.UUID;
 @Table(name = "customer_data", indexes = {
         @Index(name = "idx_customer_session", columnList = "sessionId"),
         @Index(name = "idx_customer_tenant_updated", columnList = "tenantId, updatedAt DESC"),
+        @Index(name = "idx_customer_tenant_unread", columnList = "tenantId, unread_count"),
         @Index(name = "idx_customer_channel_ext", columnList = "channel, externalId")
 })
 public class CustomerDataEntity {
@@ -49,6 +51,8 @@ public class CustomerDataEntity {
     @Column(name = "is_ai_active")
     private Boolean isAiActive = true;
 
+    // Carrega os dados de uma pagina de clientes numa consulta so, em vez de uma por cliente
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "customer_custom_data", joinColumns = @JoinColumn(name = "customer_id"))
     @MapKeyColumn(name = "field_key")
