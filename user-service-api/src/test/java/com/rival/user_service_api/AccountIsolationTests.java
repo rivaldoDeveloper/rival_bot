@@ -7,8 +7,10 @@ import com.rival.user_service_api.dto.payment.CheckoutResponseDTO;
 import com.rival.user_service_api.entity.TenantEntity;
 import com.rival.user_service_api.entity.UserEntity;
 import com.rival.user_service_api.exception.GlobalExceptionHandler;
+import com.rival.user_service_api.repository.PasswordHistoryRepository;
 import com.rival.user_service_api.repository.TenantRepository;
 import com.rival.user_service_api.repository.UserRepository;
+import com.rival.user_service_api.service.PasswordChanger;
 import com.rival.user_service_api.service.StripePaymentService;
 import com.rival.user_service_api.service.TenantService;
 import com.rival.user_service_api.service.UserService;
@@ -77,7 +79,8 @@ class AccountIsolationTests {
         when(users.save(any())).thenAnswer(call -> call.getArgument(0));
 
         mvc = MockMvcBuilders.standaloneSetup(new TenantController(new TenantService(tenants)),
-                        new UserController(new UserService(users, tenants, encoder)), new PaymentController(payments, null))
+                        new UserController(new UserService(users, tenants, encoder,
+                                new PasswordChanger(mock(PasswordHistoryRepository.class), encoder))), new PaymentController(payments, null))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver())
                 .build();
@@ -136,6 +139,25 @@ class AccountIsolationTests {
         as(tenant, maria, json(put(own + "/profile"), PROFILE)).andExpect(jsonPath("$.name").value("Novo"));
         as(tenant, maria, json(put(own + "/password"), PASSWORD)).andExpect(status().isOk());
         assertThat(encoder.matches("nova-senha", user.getPassword())).isTrue();
+    }
+
+    @Test
+    void explicaPorQueOPedidoFoiRecusado() throws Exception {
+        String own = "/api/tenants/" + tenant + "/users/" + maria;
+        String[][] refused = {
+                {"/password", PASSWORD.replace("antiga", "errada"), "A senha atual está incorreta."},
+                {"/password", PASSWORD.replace("nova-senha", "antiga"), "A nova senha precisa ser diferente da atual."},
+                {"/password", PASSWORD.replace("nova-senha", "123"), "A senha deve ter pelo menos 6 caracteres."},
+                {"/password", PASSWORD.replace("nova-senha", "é".repeat(37)), "A senha é longa demais."},
+                {"/profile", PROFILE.replace("maria", "ocupado"), "Este e-mail já está em uso."}
+        };
+        when(users.findByEmail("ocupado@exemplo.com")).thenReturn(Optional.of(new UserEntity()));
+        for (String[] change : refused) {
+            as(tenant, maria, json(put(own + change[0]), change[1]))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(change[2]));
+        }
+        assertThat(encoder.matches("antiga", user.getPassword())).isTrue();
     }
 
     @Test

@@ -24,13 +24,16 @@ public class PasswordResetService {
     private final UserRepository users;
     private final PasswordResetRepository resets;
     private final PasswordEncoder passwordEncoder;
+    private final PasswordChanger passwordChanger;
     private final ApplicationEventPublisher events;
 
     public PasswordResetService(UserRepository users, PasswordResetRepository resets,
-                                PasswordEncoder passwordEncoder, ApplicationEventPublisher events) {
+                                PasswordEncoder passwordEncoder, PasswordChanger passwordChanger,
+                                ApplicationEventPublisher events) {
         this.users = users;
         this.resets = resets;
         this.passwordEncoder = passwordEncoder;
+        this.passwordChanger = passwordChanger;
         this.events = events;
     }
 
@@ -60,8 +63,9 @@ public class PasswordResetService {
         if (reset == null || !reset.spendAttempt(Instant.now())) return false;
         if (!passwordEncoder.matches(code.trim(), reset.getCodeHash())) return false;
 
+        // Se a senha for recusada, a exceção desfaz a transação: o código continua valendo e a tentativa não conta
+        passwordChanger.change(user.get(), newPassword);
         reset.markUsed();
-        user.get().setPassword(passwordEncoder.encode(newPassword));
         return true;
     }
 }

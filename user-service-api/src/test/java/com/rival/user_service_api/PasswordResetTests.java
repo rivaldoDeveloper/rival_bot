@@ -32,6 +32,7 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /** Recuperação de senha do pedido HTTP ao e-mail. Banco H2 em memória e email-service falso. */
 @SpringBootTest(properties = {
@@ -156,6 +157,60 @@ class PasswordResetTests {
         assertThat(login("antiga")).isEqualTo(401);
         assertThat(reset(code, "outra-senha").status()).isEqualTo(400);
         assertThat(login("nova-senha")).isEqualTo(200);
+    }
+
+    @Test
+    void recusaAMesmaSenhaSemGastarOCodigo() throws Exception {
+        forgot(email);
+        String code = receiveCode();
+        // Com o código errado não diz nada sobre a senha
+        assertThat(reset(wrong(code), "antiga").message()).contains("Código inválido");
+        for (int i = 0; i < 6; i++) {
+            assertThat(reset(code, "antiga")).isEqualTo(new Reply(400, "A nova senha precisa ser diferente da atual."));
+        }
+        assertThat(reset(code, "nova-senha").status()).isEqualTo(200);
+        assertThat(login("nova-senha")).isEqualTo(200);
+    }
+
+    private Reply change(String current, String next) throws Exception {
+        UserEntity user = users.findByEmail(email).orElseThrow();
+        UUID tenant = jdbc.queryForObject("select tenant_id from tb_user where id = ?", UUID.class, user.getId());
+        var response = mvc.perform(put("/api/tenants/" + tenant + "/users/" + user.getId() + "/password")
+                .header("X-Tenant-Id", tenant).header("X-User-Id", user.getId())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("currentPassword", current, "newPassword", next)))).andReturn().getResponse();
+        response.setCharacterEncoding("UTF-8");
+        return new Reply(response.getStatus(), json.readTree(response.getContentAsString()).path("message").asText());
+    }
+
+    @Test
+    void naoAceitaVoltarParaUmaSenhaAntiga() throws Exception {
+        Reply refused = new Reply(400, "Você já usou esta senha antes. Escolha uma nova.");
+        assertThat(change("antiga", "segunda").status()).isEqualTo(200);
+        assertThat(change("segunda", "antiga")).isEqualTo(refused);
+        assertThat(change("segunda", "terceira").status()).isEqualTo(200);
+        assertThat(change("terceira", "antiga")).isEqualTo(refused);
+
+        // Vale também na recuperação por e-mail, que alimenta o mesmo histórico
+        forgot(email);
+        String code = receiveCode();
+        assertThat(reset(code, "segunda")).isEqualTo(refused);
+        assertThat(reset(code, "quarta-senha").status()).isEqualTo(200);
+        assertThat(change("quarta-senha", "terceira")).isEqualTo(refused);
+        assertThat(login("quarta-senha")).isEqualTo(200);
+    }
+
+    @Test
+    void lembraAsUltimasDezSenhas() throws Exception {
+        String current = "antiga";
+        for (int i = 1; i <= 11; i++) {
+            assertThat(change(current, "senha-" + i).status()).isEqualTo(200);
+            current = "senha-" + i;
+        }
+        UUID id = users.findByEmail(email).orElseThrow().getId();
+        assertThat(jdbc.queryForObject("select count(*) from tb_password_history where user_id = ?", Integer.class, id)).isEqualTo(10);
+        assertThat(change(current, "senha-1").status()).isEqualTo(400);
+        assertThat(change(current, "antiga").status()).isEqualTo(200);
     }
 
     @Test

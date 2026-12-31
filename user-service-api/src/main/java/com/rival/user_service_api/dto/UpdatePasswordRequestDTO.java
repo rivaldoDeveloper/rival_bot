@@ -4,10 +4,10 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 public record UpdatePasswordRequestDTO(
-        @NotBlank(message = "A palavra-passe atual é obrigatória")
+        @NotBlank(message = "Informe a sua senha atual.")
         String currentPassword,
 
-        @NotBlank(message = "A nova palavra-passe é obrigatória")
-        @Size(min = 6, message = "A nova palavra-passe deve ter pelo menos 6 caracteres")
+        @NotBlank(message = "Informe a nova senha.")
+        @Size(min = 6, message = "A senha deve ter pelo menos 6 caracteres.")
         String newPassword
 ) {}

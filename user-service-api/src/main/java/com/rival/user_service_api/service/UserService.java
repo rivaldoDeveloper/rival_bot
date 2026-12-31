@@ -8,6 +8,7 @@ import com.rival.user_service_api.entity.TenantEntity;
 import com.rival.user_service_api.entity.UserEntity;
 import com.rival.user_service_api.repository.TenantRepository;
 import com.rival.user_service_api.exception.AccessDeniedToResourceException;
+import com.rival.user_service_api.exception.InvalidRequestException;
 import com.rival.user_service_api.repository.UserRepository;
 import jakarta.transaction.Transactional;
 import org.springframework.data.domain.Page;
@@ -23,11 +24,14 @@ public class UserService {
     private final UserRepository userRepository;
     private final TenantRepository tenantRepository;
     private final PasswordEncoder passwordEncoder;
+    private final PasswordChanger passwordChanger;
 
-    public UserService(UserRepository userRepository, TenantRepository tenantRepository, PasswordEncoder passwordEncoder) {
+    public UserService(UserRepository userRepository, TenantRepository tenantRepository, PasswordEncoder passwordEncoder,
+                       PasswordChanger passwordChanger) {
         this.userRepository = userRepository;
         this.tenantRepository = tenantRepository;
         this.passwordEncoder = passwordEncoder;
+        this.passwordChanger = passwordChanger;
     }
 
     public UserResponseDTO createUser(UUID tenantId, UserRequestDTO dto) {
@@ -83,7 +87,7 @@ public class UserService {
 
         if (!user.getEmail().equalsIgnoreCase(dto.email())) {
             userRepository.findByEmail(dto.email()).ifPresent(existing -> {
-                throw new IllegalArgumentException("O e-mail especificado já está em uso.");
+                throw new InvalidRequestException("Este e-mail já está em uso.");
             });
             user.setEmail(dto.email());
         }
@@ -105,11 +109,11 @@ public class UserService {
 
         // 1. Valida se a palavra-passe atual coincide com o hash do BCrypt
         if (!passwordEncoder.matches(dto.currentPassword(), user.getPassword())) {
-            throw new IllegalArgumentException("A palavra-passe atual introduzida está incorreta.");
+            throw new InvalidRequestException("A senha atual está incorreta.");
         }
 
-        // 2. Encripta e guarda a nova palavra-passe
-        user.setPassword(passwordEncoder.encode(dto.newPassword()));
+        // 2. Recusa senhas já usadas e guarda a nova
+        passwordChanger.change(user, dto.newPassword());
         userRepository.save(user);
     }
 }
