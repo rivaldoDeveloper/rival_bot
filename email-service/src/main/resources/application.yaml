@@ -8,6 +8,13 @@ spring:
     listener:
       simple:
         auto-startup: ${RABBITMQ_ENABLED:false}
+        # Se o Gmail recusar, tenta 3 vezes e desiste. Sem isto, a mensagem voltaria à fila sem parar
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 2s
+          multiplier: 3
   config:
     import: "configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
   cloud:
