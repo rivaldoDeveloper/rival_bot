@@ -26,37 +26,37 @@ spring:
             allowCredentials: true
       routes:
         - id: chatbot-websocket
-          uri: ws://localhost:8083
+          uri: ${CHATBOT_WS_URL:ws://localhost:8083}
           predicates:
             - Path=/ws-chat/**
 
         - id: auth-service
-          uri: http://localhost:8081
+          uri: ${USER_SERVICE_URL:http://localhost:8081}
           predicates:
             - Path=/api/auth/**
 
         - id: user-service
-          uri: http://localhost:8081
+          uri: ${USER_SERVICE_URL:http://localhost:8081}
           predicates:
             - Path=/api/tenants/**
 
         - id: chatbot-files
-          uri: http://localhost:8083
+          uri: ${CHATBOT_URL:http://localhost:8083}
           predicates:
             - Path=/api/v1/files/**
 
         - id: chatbot-api
-          uri: http://localhost:8083
+          uri: ${CHATBOT_URL:http://localhost:8083}
           predicates:
             - Path=/api/v1/**
 
         - id: user-service-payments
-          uri: http://localhost:8081
+          uri: ${USER_SERVICE_URL:http://localhost:8081}
           predicates:
             - Path=/api/payments/**
 
         - id: helpdesk-bff
-          uri: http://localhost:8084
+          uri: ${HELPDESK_BFF_URL:http://localhost:8084}
           predicates:
             - Path=/api/bff/**
 eureka:
