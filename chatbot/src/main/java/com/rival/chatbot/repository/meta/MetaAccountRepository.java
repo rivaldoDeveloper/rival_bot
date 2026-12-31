@@ -18,4 +18,6 @@ public interface MetaAccountRepository extends JpaRepository<MetaAccountEntity, 
      * Busca as contas da Meta filtrando por Tenant.
      * ======================================================================== */
     List<MetaAccountEntity> findByTenantId(UUID tenantId);
+
+    Optional<MetaAccountEntity> findByIdAndTenantId(UUID id, UUID tenantId);
 }

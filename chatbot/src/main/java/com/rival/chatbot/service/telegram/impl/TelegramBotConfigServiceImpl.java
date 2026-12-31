@@ -3,6 +3,7 @@ package com.rival.chatbot.service.telegram.impl;
 import com.rival.chatbot.domain.telegram.TelegramBotConfigEntity;
 import com.rival.chatbot.repository.telegram.TelegramBotConfigRepository;
 import com.rival.chatbot.service.telegram.TelegramBotConfigService;
+import com.rival.chatbot.util.TenantGuard;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,23 +21,20 @@ public class TelegramBotConfigServiceImpl implements TelegramBotConfigService {
 
     @Override
     @Transactional
-    public TelegramBotConfigEntity saveOrUpdateBot(TelegramBotConfigEntity botConfig) {
+    public TelegramBotConfigEntity saveOrUpdateBot(UUID tenantId, TelegramBotConfigEntity botConfig) {
         return repository.findByBotUsername(botConfig.getBotUsername())
                 .map(existing -> {
+                    TenantGuard.requireOwner(existing.getTenantId(), tenantId);
                     existing.setBotToken(botConfig.getBotToken());
                     existing.setActive(botConfig.isActive());
-                    if (botConfig.getTenantId() != null) {
-                        existing.setTenantId(botConfig.getTenantId());
-                    }
                     return repository.save(existing);
                 })
-                .orElseGet(() -> repository.save(botConfig));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<TelegramBotConfigEntity> getAllBots() {
-        return repository.findAll();
+                .orElseGet(() -> {
+                    // Sem ID, para nunca sobrescrever um registro existente
+                    botConfig.setId(null);
+                    botConfig.setTenantId(tenantId);
+                    return repository.save(botConfig);
+                });
     }
 
     /* ========================================================================
@@ -51,7 +49,10 @@ public class TelegramBotConfigServiceImpl implements TelegramBotConfigService {
 
     @Override
     @Transactional
-    public void deleteBot(UUID id) {
-        repository.deleteById(id);
+    public boolean deleteBot(UUID tenantId, UUID id) {
+        return repository.findByIdAndTenantId(id, tenantId).map(found -> {
+            repository.delete(found);
+            return true;
+        }).orElse(false);
     }
 }

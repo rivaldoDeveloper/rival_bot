@@ -2,6 +2,7 @@ package com.rival.chatbot.controller.meta;
 
 import com.rival.chatbot.domain.meta.MetaAccountEntity;
 import com.rival.chatbot.service.meta.MetaAccountService;
+import com.rival.chatbot.util.TenantGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
@@ -32,10 +33,7 @@ public class MetaAccountController {
          * MUDANÇA MULTI-TENANCY:
          * Atribui o TenantId do header para salvar a conta do Facebook/Instagram.
          * ======================================================================== */
-        if (tenantId != null) {
-            account.setTenantId(tenantId);
-        }
-        MetaAccountEntity saved = service.saveOrUpdateAccount(account);
+        MetaAccountEntity saved = service.saveOrUpdateAccount(TenantGuard.require(tenantId), account);
         return ResponseEntity.status(HttpStatus.OK).body(saved);
     }
 
@@ -48,16 +46,15 @@ public class MetaAccountController {
     public ResponseEntity<List<MetaAccountEntity>> listAccounts(
             @RequestHeader(value = "X-Tenant-Id", required = false) UUID tenantId) {
 
-        if (tenantId != null) {
-            return ResponseEntity.ok(service.getAccountsByTenant(tenantId));
-        }
-        return ResponseEntity.ok(service.getAllAccounts());
+        return ResponseEntity.ok(service.getAccountsByTenant(TenantGuard.require(tenantId)));
     }
 
     @Operation(summary = "Deletar Conta", description = "Remove uma conta especifica da Meta do banco de dados.")
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteAccount(@PathVariable UUID id) {
-        service.deleteAccount(id);
-        return ResponseEntity.noContent().build();
+    public ResponseEntity<Void> deleteAccount(
+            @RequestHeader(value = "X-Tenant-Id", required = false) UUID tenantId,
+            @PathVariable UUID id) {
+        boolean deleted = service.deleteAccount(TenantGuard.require(tenantId), id);
+        return deleted ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
     }
 }

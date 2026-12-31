@@ -3,6 +3,7 @@ package com.rival.chatbot.service.whatsapp.impl;
 import com.rival.chatbot.domain.whatsapp.WhatsAppAccountEntity;
 import com.rival.chatbot.repository.whatsapp.WhatsAppAccountRepository;
 import com.rival.chatbot.service.whatsapp.WhatsAppAccountService;
+import com.rival.chatbot.util.TenantGuard;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,31 +21,26 @@ public class WhatsAppAccountServiceImpl implements WhatsAppAccountService {
 
     @Override
     @Transactional
-    public WhatsAppAccountEntity saveOrUpdateAccount(WhatsAppAccountEntity account) {
+    public WhatsAppAccountEntity saveOrUpdateAccount(UUID tenantId, WhatsAppAccountEntity account) {
         return repository.findByInstanceName(account.getInstanceName())
                 .map(existing -> {
+                    TenantGuard.requireOwner(existing.getTenantId(), tenantId);
                     // Atualizado com os novos campos da Evolution API
                     existing.setEvolutionApiKey(account.getEvolutionApiKey());
                     existing.setDisplayPhoneNumber(account.getDisplayPhoneNumber());
-
-                    if (account.getTenantId() != null) {
-                        existing.setTenantId(account.getTenantId());
-                    } else if (existing.getTenantId() == null) {
-                        existing.setTenantId(UUID.randomUUID());
-                    }
                     return repository.save(existing);
                 })
                 .orElseGet(() -> {
-                    if (account.getTenantId() == null) {
-                        account.setTenantId(UUID.randomUUID());
-                    }
+                    // Sem ID, para nunca sobrescrever um registro existente
+                    account.setId(null);
+                    account.setTenantId(tenantId);
                     return repository.save(account);
                 });
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<WhatsAppAccountEntity> getAllAccounts() {
-        return repository.findAll();
+    public List<WhatsAppAccountEntity> getAccountsByTenant(UUID tenantId) {
+        return repository.findByTenantId(tenantId);
     }
 }

@@ -1,5 +1,6 @@
 package com.rival.chatbot.domain.whatsapp;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import java.util.UUID;
 
@@ -19,12 +20,16 @@ public class WhatsAppAccountEntity {
     @Column(unique = true)
     private String instanceName;
 
+    // Aceita no envio, mas nunca devolve nas respostas da API
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     @Column(columnDefinition = "TEXT")
     private String evolutionApiKey;
 
     private String displayPhoneNumber;
 
     // Colunas legadas mantidas para o PostgreSQL não quebrar
+    // Aceita no envio, mas nunca devolve nas respostas da API
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     @Column(columnDefinition = "TEXT")
     private String apiToken;
     private String phoneNumberId;

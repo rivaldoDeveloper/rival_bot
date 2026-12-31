@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -16,6 +17,9 @@ public interface NlpIntentRepository extends JpaRepository<NlpIntentEntity, UUID
 
     // Retorna a lista paginada de intenções filtrada exclusivamente pelo Tenant logado
     Page<NlpIntentEntity> findByTenantId(UUID tenantId, Pageable pageable);
+
+    // Busca uma intenção pelo ID somente se ela pertencer ao Tenant informado
+    Optional<NlpIntentEntity> findByIdAndTenantId(UUID id, UUID tenantId);
 
     // Retorna todas as intenções do Tenant para validação rápida de conflitos e importação em lote
     List<NlpIntentEntity> findAllByTenantId(UUID tenantId);

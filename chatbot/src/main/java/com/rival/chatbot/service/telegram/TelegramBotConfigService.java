@@ -6,9 +6,7 @@ import java.util.UUID;
 
 public interface TelegramBotConfigService {
 
-    TelegramBotConfigEntity saveOrUpdateBot(TelegramBotConfigEntity botConfig);
-
-    List<TelegramBotConfigEntity> getAllBots();
+    TelegramBotConfigEntity saveOrUpdateBot(UUID tenantId, TelegramBotConfigEntity botConfig);
 
     /* ========================================================================
      * MÉTODO ADICIONADO PARA RESOLVER O ERRO DE COMPILAÇÃO:
@@ -16,5 +14,6 @@ public interface TelegramBotConfigService {
      * ======================================================================== */
     List<TelegramBotConfigEntity> getBotsByTenant(UUID tenantId);
 
-    void deleteBot(UUID id);
+    /** Devolve false quando o registro nao existe ou pertence a outra empresa. */
+    boolean deleteBot(UUID tenantId, UUID id);
 }

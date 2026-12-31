@@ -2,6 +2,7 @@ package com.rival.chatbot.controller;
 
 import com.rival.chatbot.domain.FlowConfigEntity;
 import com.rival.chatbot.repository.FlowConfigRepository;
+import com.rival.chatbot.util.TenantGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
@@ -27,9 +28,12 @@ public class FlowConfigController {
      */
     @Operation(summary = "Salvar Fluxo Visual", description = "Salva o JSON gerado pelo React Flow no banco de dados.")
     @PostMapping("/save")
-    public ResponseEntity<FlowConfigEntity> saveFlow(@RequestBody FlowConfigEntity flowConfig) {
+    public ResponseEntity<FlowConfigEntity> saveFlow(
+            @RequestHeader(value = "X-Tenant-Id", required = false) UUID headerTenantId,
+            @RequestBody FlowConfigEntity flowConfig) {
+        UUID tenantId = TenantGuard.requireSame(flowConfig.getTenantId(), headerTenantId);
         // Requer criar o método List<FlowConfigEntity> findAllByTenantIdAndChannel(...) no Repository
-        List<FlowConfigEntity> existingFlows = flowConfigRepository.findAllByTenantIdAndChannel(flowConfig.getTenantId(), flowConfig.getChannel());
+        List<FlowConfigEntity> existingFlows = flowConfigRepository.findAllByTenantIdAndChannel(tenantId, flowConfig.getChannel());
 
         if (!existingFlows.isEmpty()) {
             // Atualiza a primeira linha encontrada
@@ -47,9 +51,9 @@ public class FlowConfigController {
             return ResponseEntity.ok(flowConfigRepository.save(entityToUpdate));
         }
 
-        if (flowConfig.getTenantId() == null) {
-            flowConfig.setTenantId(UUID.randomUUID());
-        }
+        // Sem ID, para nunca sobrescrever um fluxo existente
+        flowConfig.setId(null);
+        flowConfig.setTenantId(tenantId);
         return ResponseEntity.ok(flowConfigRepository.save(flowConfig));
     }
 
@@ -59,7 +63,11 @@ public class FlowConfigController {
      */
     @Operation(summary = "Carregar Fluxo Ativo", description = "Busca o JSON do fluxo visual atualmente ativo para um canal especifico.")
     @GetMapping("/{tenantId}/{channel}")
-    public ResponseEntity<FlowConfigEntity> getActiveFlow(@PathVariable UUID tenantId, @PathVariable String channel) {
+    public ResponseEntity<FlowConfigEntity> getActiveFlow(
+            @PathVariable UUID tenantId,
+            @PathVariable String channel,
+            @RequestHeader(value = "X-Tenant-Id", required = false) UUID headerTenantId) {
+        TenantGuard.requireSame(tenantId, headerTenantId);
         return flowConfigRepository.findFirstByTenantIdAndChannel(tenantId, channel)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());

@@ -4,6 +4,8 @@ import com.rival.chatbot.domain.ChatMessageEntity;
 import com.rival.chatbot.domain.CustomerDataEntity;
 import com.rival.chatbot.repository.ChatMessageRepository;
 import com.rival.chatbot.repository.CustomerDataRepository;
+import com.rival.chatbot.service.ChatAccessGuard;
+import com.rival.chatbot.util.TenantGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.data.domain.Page;
@@ -39,18 +41,28 @@ public class ChatHistoryController {
     @Transactional
     public ResponseEntity<Page<ChatMessageEntity>> getHistoryBySessionId(
             @PathVariable UUID sessionId,
+            @RequestHeader(value = "X-Tenant-Id", required = false) UUID tenantId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
 
-        customerDataRepository.findBySessionId(sessionId).ifPresent(customer -> {
-            if (customer.getUnreadCount() != null && customer.getUnreadCount() > 0) {
-                customer.setUnreadCount(0);
-                customerDataRepository.save(customer);
-            }
-        });
         Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
-        Page<ChatMessageEntity> messages = chatMessageRepository.findBySessionId(sessionId, pageable);
-        return ResponseEntity.ok(messages);
+        CustomerDataEntity customer = customerDataRepository.findBySessionId(sessionId).orElse(null);
+
+        // Sem empresa no cabeçalho é o widget do site, que só pode ler conversas do próprio site
+        UUID allowedTenant = tenantId;
+        if (allowedTenant == null) {
+            if (customer == null || !ChatAccessGuard.isPublic(customer)) {
+                return ResponseEntity.ok(Page.empty(pageable));
+            }
+            allowedTenant = customer.getTenantId();
+        }
+
+        if (customer != null && allowedTenant.equals(customer.getTenantId())
+                && customer.getUnreadCount() != null && customer.getUnreadCount() > 0) {
+            customer.setUnreadCount(0);
+            customerDataRepository.save(customer);
+        }
+        return ResponseEntity.ok(chatMessageRepository.findBySessionIdAndTenantId(sessionId, allowedTenant, pageable));
     }
 
     /* ========================================================================
@@ -64,12 +76,9 @@ public class ChatHistoryController {
     public ResponseEntity<List<Map<String, Object>>> getActiveSessions(
             @RequestHeader(value = "X-Tenant-Id", required = false) UUID tenantId) {
 
-        // Se o tenantId for enviado no header, filtra os clientes por tenant, caso contrário busca todos
-        List<CustomerDataEntity> customers = (tenantId != null)
-                ? customerDataRepository.findByTenantId(tenantId)
-                : customerDataRepository.findAll();
+        List<CustomerDataEntity> customers = customerDataRepository.findByTenantId(TenantGuard.require(tenantId));
 
-        List<ChatMessageEntity> latestMessages = chatMessageRepository.findLatestMessagesPerSession();
+        List<ChatMessageEntity> latestMessages = chatMessageRepository.findLatestMessagesPerSession(tenantId);
         Map<UUID, String> lastMessageMap = latestMessages.stream()
                 .collect(Collectors.toMap(
                         ChatMessageEntity::getSessionId,

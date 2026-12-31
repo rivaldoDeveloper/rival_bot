@@ -6,12 +6,11 @@ import java.util.UUID;
 
 public interface MetaAccountService {
 
-    MetaAccountEntity saveOrUpdateAccount(MetaAccountEntity account);
-
-    List<MetaAccountEntity> getAllAccounts();
+    MetaAccountEntity saveOrUpdateAccount(UUID tenantId, MetaAccountEntity account);
 
     // MÉTODOS ADICIONADOS PARA ISOLAMENTO POR USUÁRIO/TENANT
     List<MetaAccountEntity> getAccountsByTenant(UUID tenantId);
 
-    void deleteAccount(UUID id);
+    /** Devolve false quando o registro nao existe ou pertence a outra empresa. */
+    boolean deleteAccount(UUID tenantId, UUID id);
 }

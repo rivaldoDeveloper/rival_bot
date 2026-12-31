@@ -2,6 +2,7 @@ package com.rival.chatbot.controller;
 
 import com.rival.chatbot.domain.CustomerDataEntity;
 import com.rival.chatbot.repository.CustomerDataRepository;
+import com.rival.chatbot.util.TenantGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.data.domain.Page;
@@ -25,6 +26,7 @@ public class CustomerDataController {
     @Operation(summary = "Listar Clientes (CRM)", description = "Retorna a lista paginada de clientes e dados extraidos pelo bot.")
     @GetMapping
     public ResponseEntity<Page<CustomerDataEntity>> getCustomers(
+            @RequestHeader(value = "X-Tenant-Id", required = false) java.util.UUID tenantId,
             @RequestParam(required = false, defaultValue = "") String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "12") int size) {
@@ -32,6 +34,6 @@ public class CustomerDataController {
         // Ordena por updatedAt (campo existente na entidade)
         Pageable pageable = PageRequest.of(page, size, Sort.by("updatedAt").descending());
 
-        return ResponseEntity.ok(customerDataRepository.searchCustomers(search != null ? search.trim() : "", pageable));
+        return ResponseEntity.ok(customerDataRepository.searchCustomersByTenant(TenantGuard.require(tenantId), search != null ? search.trim() : "", pageable));
     }
 }

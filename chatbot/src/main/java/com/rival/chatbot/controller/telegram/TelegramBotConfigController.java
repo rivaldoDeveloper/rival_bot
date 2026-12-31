@@ -2,6 +2,7 @@ package com.rival.chatbot.controller.telegram;
 
 import com.rival.chatbot.domain.telegram.TelegramBotConfigEntity;
 import com.rival.chatbot.service.telegram.TelegramBotConfigService;
+import com.rival.chatbot.util.TenantGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
@@ -32,10 +33,7 @@ public class TelegramBotConfigController {
          * MUDANÇA MULTI-TENANCY:
          * Garante que o bot seja criado apontando para o tenantId real do header.
          * ======================================================================== */
-        if (tenantId != null) {
-            botConfig.setTenantId(tenantId);
-        }
-        TelegramBotConfigEntity saved = service.saveOrUpdateBot(botConfig);
+        TelegramBotConfigEntity saved = service.saveOrUpdateBot(TenantGuard.require(tenantId), botConfig);
         return ResponseEntity.status(HttpStatus.OK).body(saved);
     }
 
@@ -48,16 +46,15 @@ public class TelegramBotConfigController {
     public ResponseEntity<List<TelegramBotConfigEntity>> listBots(
             @RequestHeader(value = "X-Tenant-Id", required = false) UUID tenantId) {
 
-        if (tenantId != null) {
-            return ResponseEntity.ok(service.getBotsByTenant(tenantId));
-        }
-        return ResponseEntity.ok(service.getAllBots());
+        return ResponseEntity.ok(service.getBotsByTenant(TenantGuard.require(tenantId)));
     }
 
     @Operation(summary = "Deletar Bot", description = "Remove as configuracoes de um robo especifico do Telegram.")
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteBot(@PathVariable UUID id) {
-        service.deleteBot(id);
-        return ResponseEntity.noContent().build();
+    public ResponseEntity<Void> deleteBot(
+            @RequestHeader(value = "X-Tenant-Id", required = false) UUID tenantId,
+            @PathVariable UUID id) {
+        boolean deleted = service.deleteBot(TenantGuard.require(tenantId), id);
+        return deleted ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
     }
 }

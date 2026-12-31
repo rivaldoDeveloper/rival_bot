@@ -278,8 +278,9 @@ public class NlpTrainingController {
     @DeleteMapping("/intents/{id}")
     public ResponseEntity<Void> deleteIntent(
             @RequestHeader(value = "X-Tenant-Id", required = false) UUID tenantId,
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
             @PathVariable UUID id) {
-        service.deleteIntent(id);
-        return ResponseEntity.noContent().build();
+        boolean deleted = service.deleteIntent(resolveTenantId(tenantId, authHeader), id);
+        return deleted ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
     }
 }

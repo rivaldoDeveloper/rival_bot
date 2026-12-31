@@ -202,8 +202,13 @@ public class NlpTrainingService {
     }
 
     @Transactional
-    public void deleteIntent(UUID id) {
-        repository.findById(id).ifPresent(intent -> {
+    public boolean deleteIntent(UUID tenantId, UUID id) {
+        if (tenantId == null) {
+            throw new IllegalArgumentException("O identificador do Tenant (X-Tenant-Id) é obrigatório.");
+        }
+
+        // Intenção de outra empresa é tratada como inexistente, sem revelar que o ID existe
+        return repository.findByIdAndTenantId(id, tenantId).map(intent -> {
             // 1. Limpa as listas filhas para forçar o Hibernate a deletar as relações no banco primeiro
             intent.getKeywords().clear();
             intent.getResponses().clear();
@@ -212,6 +217,7 @@ public class NlpTrainingService {
             // 2. Agora deleta a intenção pai com segurança
             repository.delete(intent);
             localVectorNlpService.clearIntentsCache();
-        });
+            return true;
+        }).orElse(false);
     }
 }

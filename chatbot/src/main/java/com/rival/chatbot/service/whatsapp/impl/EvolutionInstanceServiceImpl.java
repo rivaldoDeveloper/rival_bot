@@ -61,21 +61,17 @@ public class EvolutionInstanceServiceImpl implements EvolutionInstanceService {
         Object cachedName = instanceCacheByTenant.get(tenantId);
         if (cachedName instanceof String) {
             WhatsAppAccountEntity byName = (WhatsAppAccountEntity) repository.findByInstanceName((String) cachedName).orElse(null);
-            if (byName != null) {
+            if (byName != null && tenantId.equals(byName.getTenantId())) {
                 return byName;
             }
             instanceCacheByTenant.remove(tenantId);
         }
 
-        List all = repository.findAll();
-        for (Object obj : all) {
-            WhatsAppAccountEntity acc = (WhatsAppAccountEntity) obj;
-            if (tenantId.equals(acc.getTenantId())) {
-                if (acc.getInstanceName() != null) {
-                    instanceCacheByTenant.put(tenantId, acc.getInstanceName());
-                }
-                return acc;
+        for (WhatsAppAccountEntity acc : repository.findByTenantId(tenantId)) {
+            if (acc.getInstanceName() != null) {
+                instanceCacheByTenant.put(tenantId, acc.getInstanceName());
             }
+            return acc;
         }
         return null;
     }
@@ -413,42 +409,14 @@ public class EvolutionInstanceServiceImpl implements EvolutionInstanceService {
             instancesToDisconnect.add(String.valueOf(cached));
         }
 
-        List allAccounts = repository.findAll();
-        for (Object obj : allAccounts) {
-            WhatsAppAccountEntity acc = (WhatsAppAccountEntity) obj;
-            if (tenantId == null || tenantId.equals(acc.getTenantId()) || allAccounts.size() == 1) {
-                if (acc.getInstanceName() != null && !acc.getInstanceName().isBlank()) {
-                    instancesToDisconnect.add(acc.getInstanceName());
-                }
-                repository.delete(acc);
+        // Somente as contas da propria empresa: as sessoes das outras nunca sao tocadas
+        for (WhatsAppAccountEntity acc : repository.findByTenantId(tenantId)) {
+            if (acc.getInstanceName() != null && !acc.getInstanceName().isBlank()) {
+                instancesToDisconnect.add(acc.getInstanceName());
             }
+            repository.delete(acc);
         }
         repository.flush();
-
-        // Se nao achou no banco mas houver instancia ativa na Evolution API, desconecta tambem
-        if (instancesToDisconnect.isEmpty()) {
-            try {
-                ResponseEntity fetchResp = restTemplate.exchange(
-                        evolutionApiUrl + "/instance/fetchInstances",
-                        HttpMethod.GET,
-                        new HttpEntity(buildHeaders()),
-                        List.class
-                );
-                Object body = fetchResp.getBody();
-                if (body instanceof List) {
-                    List list = (List) body;
-                    for (Object item : list) {
-                        if (item instanceof Map) {
-                            Map mapItem = (Map) item;
-                            Object name = mapItem.get("name") != null ? mapItem.get("name") : mapItem.get("instanceName");
-                            if (name != null && String.valueOf(name).startsWith("tenant_")) {
-                                instancesToDisconnect.add(String.valueOf(name));
-                            }
-                        }
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
 
         for (Object instObj : instancesToDisconnect) {
             disconnectInPhoneAndDeleteAsync(String.valueOf(instObj));

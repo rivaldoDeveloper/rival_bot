@@ -3,6 +3,7 @@ package com.rival.chatbot.service.meta.impl;
 import com.rival.chatbot.domain.meta.MetaAccountEntity;
 import com.rival.chatbot.repository.meta.MetaAccountRepository;
 import com.rival.chatbot.service.meta.MetaAccountService;
+import com.rival.chatbot.util.TenantGuard;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,24 +21,21 @@ public class MetaAccountServiceImpl implements MetaAccountService {
 
     @Override
     @Transactional
-    public MetaAccountEntity saveOrUpdateAccount(MetaAccountEntity account) {
+    public MetaAccountEntity saveOrUpdateAccount(UUID tenantId, MetaAccountEntity account) {
         return repository.findByPageId(account.getPageId())
                 .map(existing -> {
+                    TenantGuard.requireOwner(existing.getTenantId(), tenantId);
                     existing.setPageAccessToken(account.getPageAccessToken());
                     existing.setVerifyToken(account.getVerifyToken());
                     existing.setPlatform(account.getPlatform());
-                    if (account.getTenantId() != null) {
-                        existing.setTenantId(account.getTenantId());
-                    }
                     return repository.save(existing);
                 })
-                .orElseGet(() -> repository.save(account));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<MetaAccountEntity> getAllAccounts() {
-        return repository.findAll();
+                .orElseGet(() -> {
+                    // Sem ID, para nunca sobrescrever um registro existente
+                    account.setId(null);
+                    account.setTenantId(tenantId);
+                    return repository.save(account);
+                });
     }
 
     /* ========================================================================
@@ -52,7 +50,10 @@ public class MetaAccountServiceImpl implements MetaAccountService {
 
     @Override
     @Transactional
-    public void deleteAccount(UUID id) {
-        repository.deleteById(id);
+    public boolean deleteAccount(UUID tenantId, UUID id) {
+        return repository.findByIdAndTenantId(id, tenantId).map(found -> {
+            repository.delete(found);
+            return true;
+        }).orElse(false);
     }
 }

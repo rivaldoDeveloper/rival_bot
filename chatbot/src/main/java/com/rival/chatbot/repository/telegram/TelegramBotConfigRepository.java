@@ -20,4 +20,6 @@ public interface TelegramBotConfigRepository extends JpaRepository<TelegramBotCo
      * Busca a lista de Bots do Telegram pertencentes ao Tenant do utilizador.
      * ======================================================================== */
     List<TelegramBotConfigEntity> findByTenantId(UUID tenantId);
+
+    Optional<TelegramBotConfigEntity> findByIdAndTenantId(UUID id, UUID tenantId);
 }
