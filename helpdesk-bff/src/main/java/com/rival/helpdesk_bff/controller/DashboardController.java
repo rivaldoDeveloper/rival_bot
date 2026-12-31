@@ -50,14 +50,13 @@ public class DashboardController {
         return ResponseEntity.ok(response);
     }
 
+    // Uma falha chega ao painel como erro (ApiExceptionHandler): uma lista vazia faria as conversas sumirem da tela
     @GetMapping("/sessions")
-    public ResponseEntity<Object> getActiveSessions() {
-        try {
-            Object sessions = chatbotClient.getActiveSessions();
-            return ResponseEntity.ok(sessions);
-        } catch (Exception e) {
-            log.error("Erro ao buscar sessoes no Chatbot API via BFF", e);
-            return ResponseEntity.ok(Collections.emptyList());
-        }
+    public ResponseEntity<Object> getSessions(
+            @RequestParam(defaultValue = "50") int size,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "false") boolean withTotal) {
+        return ResponseEntity.ok(chatbotClient.getSessionPage(size, cursor, search, withTotal));
     }
 }

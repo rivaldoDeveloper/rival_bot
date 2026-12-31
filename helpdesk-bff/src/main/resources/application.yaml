@@ -11,7 +11,15 @@ spring:
       client:
         config:
           default:
-            loggerLevel: FULL # Mostra nos logs os detalhes das chamadas internas (ótimo para debug)
+            loggerLevel: BASIC # FULL gravaria nos logs o conteudo das conversas
+            # Um servico lento nao pode prender as requisicoes do painel
+            connectTimeout: 2000
+            readTimeout: 10000
+
+services:
+  chatbot-url: ${CHATBOT_URL:http://localhost:8083}
+  user-url: ${USER_SERVICE_URL:http://localhost:8081}
+
 eureka:
   client:
     service-url:

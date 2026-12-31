@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.UUID;
 
-@FeignClient(name = "user-service", url = "http://localhost:8081")
+@FeignClient(name = "user-service", url = "${services.user-url}")
 public interface UserClient {
 
     // Buscar um único usuário pelo ID (Rota interna)
