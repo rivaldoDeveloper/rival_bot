@@ -40,7 +40,7 @@ public class AuthController {
 
         if (userOpt.isEmpty()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of("message", "Utilizador não encontrado."));
+                    .body(Map.of("message", "E-mail ou senha incorretos."));
         }
 
         UserEntity user = userOpt.get();
@@ -48,7 +48,7 @@ public class AuthController {
         // Validação da palavra-passe encriptada com BCrypt
         if (!passwordEncoder.matches(request.password(), user.getPassword())) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of("message", "Credenciais incorretas. Palavra-passe inválida."));
+                    .body(Map.of("message", "E-mail ou senha incorretos."));
         }
 
         // Gera token JWT real criptografado
