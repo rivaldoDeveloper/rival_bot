@@ -18,11 +18,31 @@ import reactor.core.publisher.Mono;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
 
 @Component
 public class JwtAuthenticationFilter implements GlobalFilter {
 
     private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
+
+    private static final String TENANT_HEADER = "X-Tenant-Id";
+    private static final String USER_HEADER = "X-User-Id";
+
+    /**
+     * Rotas sem login. O caminho inteiro tem de coincidir: procurar só um trecho liberaria
+     * rotas parecidas, como /chat/send-agent por causa de /chat/send.
+     */
+    private static final Pattern PUBLIC_PATHS = Pattern.compile(
+            "/api/(v1/)?auth/.*"
+                    + "|/api/v1/chat/send(-flow)?"
+                    // Só o histórico de uma conversa (widget); a lista /history/sessions exige login
+                    + "|/api/v1/chat/history/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+                    + "|/api/v1/files/upload"
+                    + "|/api/v1/nlp/training/fetch-json"
+                    + "|/api/v1/(whatsapp|meta)/webhook(/.*)?"
+                    + "|/api/payments/webhook"
+                    + "|/widget(/.*)?"
+                    + "|/ws-chat(/.*)?");
 
     @Value("${jwt.secret:ChaveSecretaSuperSeguraComMaisDe32CaracteresRivalChat2026!}")
     private String secret;
@@ -38,17 +58,13 @@ public class JwtAuthenticationFilter implements GlobalFilter {
         }
 
         // 2. Libera rotas públicas e do Chat embarcado/Widget
-        if (path.contains("/api/auth/") ||
-                path.contains("/api/v1/auth/") ||
-                path.contains("/api/v1/chat/send-flow") ||
-                path.contains("/api/v1/chat/send") ||
-                path.contains("/api/v1/chat/history") ||
-                path.contains("/api/v1/files/upload") ||
-                path.contains("/api/v1/nlp/training/fetch-json") ||
-                path.contains("/webhook") ||
-                path.contains("/widget") ||
-                path.contains("/ws-chat")) {
-            return chain.filter(exchange);
+        if (isPublic(path)) {
+            // Sem login validado, a empresa informada pelo cliente não é confiável
+            ServerHttpRequest anonymous = request.mutate().headers(headers -> {
+                headers.remove(TENANT_HEADER);
+                headers.remove(USER_HEADER);
+            }).build();
+            return chain.filter(exchange.mutate().request(anonymous).build());
         }
 
         // 3. Valida cabeçalho Authorization para rotas privadas
@@ -95,16 +111,14 @@ public class JwtAuthenticationFilter implements GlobalFilter {
 
             ServerHttpRequest mutatedRequest = request.mutate()
                     .headers(httpHeaders -> {
-                        // Elimina cualquier X-Tenant-Id vacío enviado por el frontend que causaría 400 Bad Request
-                        String existingTenant = httpHeaders.getFirst("X-Tenant-Id");
-                        if (existingTenant != null && existingTenant.isBlank()) {
-                            httpHeaders.remove("X-Tenant-Id");
-                        }
+                        // Só vale a empresa do token, nunca a enviada pelo cliente
+                        httpHeaders.remove(TENANT_HEADER);
+                        httpHeaders.remove(USER_HEADER);
                         if (finalTenantId != null && !finalTenantId.isBlank()) {
-                            httpHeaders.set("X-Tenant-Id", finalTenantId);
+                            httpHeaders.set(TENANT_HEADER, finalTenantId);
                         }
                         if (finalUserId != null && !finalUserId.isBlank()) {
-                            httpHeaders.set("X-User-Id", finalUserId);
+                            httpHeaders.set(USER_HEADER, finalUserId);
                         }
                     })
                     .build();
@@ -116,5 +130,10 @@ public class JwtAuthenticationFilter implements GlobalFilter {
             exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
             return exchange.getResponse().setComplete();
         }
+    }
+
+    /** Recusa também ".." e ";", que o serviço de destino interpretaria como outro caminho. */
+    private static boolean isPublic(String path) {
+        return !path.contains("..") && !path.contains(";") && PUBLIC_PATHS.matcher(path).matches();
     }
 }
