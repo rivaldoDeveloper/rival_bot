@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 
 import java.io.File;
 import java.net.URISyntaxException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -64,6 +65,8 @@ public class FileCleanupService {
 
         try {
             Path codePath = Paths.get(FileCleanupService.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            // Na IDE o código está numa pasta; num .jar o caminho fica dentro do arquivo e não há pasta vizinha
+            if (codePath.getFileSystem() != FileSystems.getDefault()) return dirs;
             Path moduleRoot = (codePath.getParent() != null && codePath.getParent().getParent() != null)
                     ? codePath.getParent().getParent()
                     : codePath;
