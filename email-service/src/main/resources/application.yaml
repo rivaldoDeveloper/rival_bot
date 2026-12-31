@@ -3,9 +3,19 @@ spring:
     name: email-service
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:default}
+  # A fila é opcional: sem RabbitMQ os pedidos chegam por HTTP. Para ligar: RABBITMQ_ENABLED=true
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: ${RABBITMQ_ENABLED:false}
   config:
     import: "configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
   cloud:
     config:
       username: ${CONFIG_USER:rival_admin}
       password: ${CONFIG_PASSWORD:rival_secret_2026}
+
+management:
+  health:
+    rabbit:
+      enabled: ${RABBITMQ_ENABLED:false}
